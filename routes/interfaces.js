@@ -1,5 +1,4 @@
 const express = require("express");
-
 const router = express.Router();
 
 const {
@@ -7,44 +6,27 @@ const {
     readAssignments,
     saveAssignments
 } = require("../services/interfaceService");
-// -----------------------------------
-// RENDER ASSIGNMENT PAGE
-// -----------------------------------
-router.get("/", async (req, res) => {
 
+router.get("/", async (req, res) => {
     try {
         const assignments = await readAssignments();
 
         res.render("assignment", {
-            activePage: "assignment",
-            interfaces: assignments.interfaces.filter(item => item.nic)
+            activePage: "interfaces",
+            interfaces: assignments.interfaces
         });
-
     } catch (error) {
-
         console.error("Render interface page error:", error);
-
         res.status(500).send("Unable to load interface assignments");
     }
-
 });
 
-// ---------------------------------
-// GET PHYSICAL INTERFACES
-// ---------------------------------
-
 router.get("/ports", (req, res) => {
-
     try {
-
-        const interfaces = getInterfaces();
-
         res.json({
-            interfaces
+            interfaces: getInterfaces()
         });
-
     } catch (error) {
-
         console.error("Get interfaces error:", error);
 
         res.status(500).json({
@@ -53,22 +35,14 @@ router.get("/ports", (req, res) => {
     }
 });
 
-// ---------------------------------
-// GET ASSIGNMENTS
-// ---------------------------------
-
 router.get("/assignments", async (req, res) => {
-
     try {
-
         const data = await readAssignments();
 
         res.json({
             assignments: data.interfaces
         });
-
     } catch (error) {
-
         console.error("Read assignments error:", error);
 
         res.status(500).json({
@@ -77,35 +51,28 @@ router.get("/assignments", async (req, res) => {
     }
 });
 
-// ---------------------------------
-// SAVE ASSIGNMENTS
-// ---------------------------------
-
 router.put("/assignments", async (req, res) => {
-
     try {
-
         const assignments = req.body?.interfaces;
 
         if (!Array.isArray(assignments)) {
-
             return res.status(400).json({
                 error: "Invalid assignments data"
             });
         }
 
-        await saveAssignments(assignments);
+        const result = await saveAssignments(assignments);
 
         res.json({
             success: true,
-            message: "Interface assignments saved successfully"
+            message: "Interface assignments saved successfully",
+            assignments: result.interfaces
         });
-
     } catch (error) {
-
         console.error("Save assignments error:", error);
 
         res.status(error.statusCode || 500).json({
+            success: false,
             error: error.message || "Unable to save assignments"
         });
     }

@@ -8,7 +8,7 @@ const interfacesRouter = require("./routes/interfaces");
 const firewallRouter = require("./routes/firewall");
 const arpRouter = require("./routes/arp");
 const interfaceConfigRoutes = require("./routes/interfaceConfig");
-
+const natRouter = require("./routes/nat");
 
 
 // const logRouter = require("./routes/logs");
@@ -25,6 +25,7 @@ app.use("/interfaces",interfacesRouter);
 app.use("/firewall", firewallRouter);
 app.use("/interface-config",interfaceConfigRoutes);
 app.use("/arp",arpRouter);
+app.use("/nat", natRouter);
 app.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}`);
 });

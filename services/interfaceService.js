@@ -2,24 +2,15 @@ const os = require("os");
 const fs = require("fs/promises");
 const path = require("path");
 
-// ---------------------------------
-// CONFIGURATION
-// ---------------------------------
-
 const CONFIG_DIR = path.join(__dirname, "..", "data");
-
 const CONFIG_FILE = path.join(CONFIG_DIR, "interfaces.json");
 
-// ---------------------------------
-// GET PHYSICAL INTERFACES
-// ---------------------------------
+const VALID_ROLES = ["WAN", "LAN", "OPT"];
 
 function getInterfaces() {
-
     const interfaces = os.networkInterfaces() || {};
 
     return Object.keys(interfaces).filter(name => {
-
         const interfaceName = name.toLowerCase();
 
         return (
@@ -27,164 +18,152 @@ function getInterfaces() {
             !interfaceName.startsWith("lo") &&
             !interfaceName.includes("loopback")
         );
-
     });
 }
 
-// ---------------------------------
-// READ ASSIGNMENTS
-// ---------------------------------
+function validationError(message, statusCode = 400) {
+    const error = new Error(message);
+    error.statusCode = statusCode;
+    return error;
+}
 
 async function readAssignments() {
-
     try {
-
         const content = await fs.readFile(CONFIG_FILE, "utf8");
-
         const data = JSON.parse(content);
 
-        if (!Array.isArray(data.interfaces)) {
+        if (!data || !Array.isArray(data.interfaces)) {
             throw new Error("Invalid interfaces configuration");
         }
 
-        return data;
-
+        return {
+            interfaces: data.interfaces.map((item, index) => ({
+                id: `LI${index + 1}`,
+                role: VALID_ROLES.includes(String(item.role || "").toUpperCase())
+                    ? String(item.role).toUpperCase()
+                    : "OPT",
+                nic: typeof item.nic === "string" ? item.nic : ""
+            }))
+        };
     } catch (error) {
-
         if (error.code === "ENOENT") {
-
-            return {
-                interfaces: []
-            };
+            return { interfaces: [] };
         }
 
         throw error;
     }
 }
 
-// ---------------------------------
-// VALIDATION ERROR
-// ---------------------------------
-
-function validationError(message, statusCode = 400) {
-
-    const error = new Error(message);
-
-    error.statusCode = statusCode;
-
-    return error;
-}
-
-// ---------------------------------
-// SAVE ASSIGNMENTS
-// ---------------------------------
-
 async function saveAssignments(assignments) {
+    if (!Array.isArray(assignments)) {
+        throw validationError("Assignments must be an array.");
+    }
 
-    // Get current physical interfaces
     const physicalInterfaces = getInterfaces();
 
-    // Check PI count
     if (assignments.length > physicalInterfaces.length) {
-
         throw validationError(
             "Logical interfaces cannot exceed physical interfaces."
         );
     }
 
-    // Validate interface data
-    const normalizedAssignments = assignments.map((item, index) => {
+    const normalized = assignments.map((item, index) => {
+        if (!item || typeof item !== "object") {
+            throw validationError(`Invalid data for LI${index + 1}.`);
+        }
 
-        if (!item || typeof item.nic !== "string") {
+        const nic = typeof item.nic === "string" ? item.nic.trim() : "";
+        const role = String(item.role || "").trim().toUpperCase();
 
+        if (!VALID_ROLES.includes(role)) {
+            throw validationError(`Invalid role for LI${index + 1}.`);
+        }
+
+        if (!nic) {
+            throw validationError(`LI${index + 1} has no network port assigned.`);
+        }
+
+        if (!physicalInterfaces.includes(nic)) {
             throw validationError(
-                `Invalid data for LI${index + 1}.`
+                `Physical interface ${nic} does not exist.`
             );
         }
 
         return {
             id: `LI${index + 1}`,
-            nic: item.nic.trim()
+            role,
+            nic
         };
     });
 
-    // Check empty network ports
-    for (const item of normalizedAssignments) {
+    const wanInterfaces = normalized.filter(item => item.role === "WAN");
+    const lanInterfaces = normalized.filter(item => item.role === "LAN");
 
-        if (!item.nic) {
-
-            throw validationError(
-                `${item.id} has no network port assigned.`
-            );
-        }
+    if (normalized.length > 0 && wanInterfaces.length !== 1) {
+        throw validationError("Exactly one WAN interface is required.");
     }
 
-    // Check whether selected PI exists
-    for (const item of normalizedAssignments) {
-
-        if (!physicalInterfaces.includes(item.nic)) {
-
-            throw validationError(
-                `Physical interface ${item.nic} does not exist.`
-            );
-        }
+    if (normalized.length > 0 && lanInterfaces.length !== 1) {
+        throw validationError("Exactly one LAN interface is required.");
     }
 
-    // Check duplicate PI
     const usedInterfaces = new Set();
 
-    for (const item of normalizedAssignments) {
-
+    for (const item of normalized) {
         if (usedInterfaces.has(item.nic)) {
-
             throw validationError(
-                `Physical Interface ${item.nic} is assigned to multiple Logical Interfaces.`
+                `Physical Interface ${item.nic} is assigned more than once.`
             );
         }
 
         usedInterfaces.add(item.nic);
     }
 
-    // Create configuration directory
-    await fs.mkdir(CONFIG_DIR, {
-        recursive: true
-    });
+    await fs.mkdir(CONFIG_DIR, { recursive: true });
 
-    // Prepare JSON
     const data = {
-        interfaces: normalizedAssignments
+        interfaces: normalized
     };
 
-    // Write temporary file first
-    const tempFile = `${CONFIG_FILE}.tmp`;
+    const tempFile = `${CONFIG_FILE}.${process.pid}.tmp`;
 
     try {
-
         await fs.writeFile(
             tempFile,
-            JSON.stringify(data, null, 4),
-            "utf8"
+            `${JSON.stringify(data, null, 4)}\n`,
+            { mode: 0o600 }
         );
 
-        // Replace configuration atomically
         await fs.rename(tempFile, CONFIG_FILE);
-
     } catch (error) {
-
-        await fs.unlink(tempFile).catch(() => {});
-
+        await fs.rm(tempFile, { force: true }).catch(() => {});
         throw error;
     }
 
     return data;
 }
 
-// ---------------------------------
-// EXPORT
-// ---------------------------------
+async function getWanInterface() {
+    const data = await readAssignments();
+
+    return data.interfaces.find(item =>
+        item.role === "WAN" && item.nic
+    ) || null;
+}
+
+async function getInternalInterfaces() {
+    const data = await readAssignments();
+
+    return data.interfaces.filter(item =>
+        ["LAN", "OPT"].includes(item.role) && item.nic
+    );
+}
 
 module.exports = {
     getInterfaces,
     readAssignments,
-    saveAssignments
+    saveAssignments,
+    getWanInterface,
+    getInternalInterfaces,
+    VALID_ROLES
 };

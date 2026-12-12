@@ -33,9 +33,12 @@
         <a href="/firewall" class="sidebar-link <%= activePage === 'firewall' ? 'active' : '' %>">
             <span>Rules</span>
         </a>
-        <a href="/alias" class="sidebar-link <%= activePage === 'alias' ? 'active' : '' %>">
+        <a href="/nat" class="<%= activePage === 'nat' ? 'active' : '' %>">
+    NAT
+</a>
+        <!-- <a href="/alias" class="sidebar-link <%= activePage === 'alias' ? 'active' : '' %>">
             <span>Alias</span>
-        </a>
+        </a> -->
 
         <div class="sidebar-section">Diagnostics</div>
     <a href="/routes" class="sidebar-link <%= activePage === 'routes' ? 'active' : '' %>">
