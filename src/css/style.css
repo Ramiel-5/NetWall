@@ -667,3 +667,80 @@ button:disabled { opacity: .55; cursor: not-allowed; }
         grid-template-columns: 1fr;
     }
 }
+/* =========================================
+   Interface Settings - IP Address Fields
+========================================= */
+
+.ip-address-field {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+/* IP Address Input */
+.ip-address-field input {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+
+    border-radius: 4px 0 0 4px;
+}
+
+/* Prefix Separator */
+.ip-prefix-separator {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 32px;
+    flex-shrink: 0;
+
+    background-color: #f1f1f1;
+
+    border: 1px solid #ccc;
+    border-left: none;
+    border-right: none;
+
+    color: #666;
+    font-size: 14px;
+}
+
+/* Prefix Length Select */
+.ip-address-field select {
+    width: 76px;
+    flex-shrink: 0;
+
+    box-sizing: border-box;
+
+    border: 1px solid #ccc;
+    border-radius: 0 4px 4px 0;
+
+    background-color: #fff;
+    color: #333;
+
+    padding: 4px 6px;
+    font-size: 14px;
+}
+
+/* Remove spacing between fields */
+.ip-address-field input,
+.ip-address-field select {
+    margin: 0;
+}
+
+/* Keep all IP fields on the same row */
+.config-row .ip-address-field {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+    .config-row .ip-address-field {
+        width: 100%;
+    }
+}

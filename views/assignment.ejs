@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>NetWall - Interface Assignments</title>
+    <title>Interface Assignments - NetWall</title>
 
     <link rel="stylesheet" href="/css/style.css">
 </head>
@@ -16,19 +16,11 @@
 
     <main class="content assignment-page">
 
-        <div class="breadcrumb">
-            <span>Interfaces</span>
-            <span>/</span>
-            <span>Interface Assignments</span>
-        </div>
-
-        <header class="page-header">
-            <h1>Interface Assignments</h1>
-
-            <p>
-                Assign physical network ports to logical interfaces.
-            </p>
-        </header>
+        <section class="dashboard-section">
+            <div class="dashboard-section-heading">
+                <h2>Interfaces / Interface Assignments</h2>
+            </div>
+        </section>
 
         <section class="content-section">
 
@@ -43,14 +35,12 @@
                     <thead>
                         <tr>
                             <th>Interface</th>
-                            <th>Description</th>
                             <th>Network Port</th>
                             <th>Action</th>
                         </tr>
                     </thead>
 
-                    <tbody id="assignment-rows">
-                    </tbody>
+                    <tbody id="assignment-rows"></tbody>
 
                 </table>
 
@@ -74,7 +64,7 @@
 
             </div>
 
-            <p id="status" class="status"></p>
+            <p id="status" class="status" role="status" aria-live="polite"></p>
 
         </section>
 
@@ -83,5 +73,4 @@
     <script src="/js/assignment.js"></script>
 
 </body>
-
 </html>

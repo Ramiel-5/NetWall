@@ -1,322 +1,303 @@
-const rows = document.getElementById("assignment-rows");
-const addButton = document.getElementById("add-button");
-const saveButton = document.getElementById("save-button");
-const statusElement = document.getElementById("status");
+document.addEventListener("DOMContentLoaded", () => {
 
-// Physical interfaces from Ubuntu
-let networkInterfaces = {};
+    const rows = document.getElementById("assignment-rows");
+    const addButton = document.getElementById("add-button");
+    const saveButton = document.getElementById("save-button");
+    const status = document.getElementById("status");
 
-// Logical interfaces from NetWall
-let interfaces = [];
+    let physicalInterfaces = [];
+    let logicalInterfaces = [];
 
-// Show status
-function showStatus(message, type = "") {
-    statusElement.textContent = message;
-    statusElement.className = type;
-}
+    // ---------------------------------
+    // API REQUEST
+    // ---------------------------------
 
-// API request
-async function apiRequest(url, options = {}) {
-    const response = await fetch(url, options);
+    async function apiRequest(url, options = {}) {
 
-    const data = await response.json();
-
-    if (!response.ok) {
-        throw new Error(data.error || "Request failed");
-    }
-
-    return data;
-}
-
-// Load physical interfaces
-async function loadNetworkInterfaces() {
-    const data = await apiRequest("/interfaces/ports");
-
-    networkInterfaces = data.interfaces || {};
-}
-
-// Load logical interfaces
-async function loadAssignments() {
-    const data = await apiRequest("/interfaces/assignments");
-
-    interfaces = data.assignments || [];
-
-    renderAssignments();
-}
-
-// Get next logical interface ID
-function getNextInterfaceId() {
-
-    // Restore LAN if it does not exist
-    const hasLAN = interfaces.some(
-        item => item.id === "LAN"
-    );
-
-    if (!hasLAN) {
-        return "LAN";
-    }
-
-    // Find smallest available OPT ID
-    let number = 1;
-
-    while (
-        interfaces.some(item => item.id === `OPT${number}`)
-    ) {
-        number++;
-    }
-
-    return `OPT${number}`;
-}
-
-// Update Add button
-function updateAddButton() {
-    const physicalCount = Object.keys(networkInterfaces).length;
-    const logicalCount = interfaces.length;
-
-    addButton.disabled = logicalCount >= physicalCount;
-}
-
-// Render assignments
-function renderAssignments() {
-    rows.replaceChildren();
-
-    interfaces.forEach((item, index) => {
-
-        const tr = document.createElement("tr");
-
-        // Interface ID
-        const interfaceCell = document.createElement("td");
-
-        interfaceCell.textContent = item.id;
-
-        // Description
-        const nameCell = document.createElement("td");
-
-        const nameInput = document.createElement("input");
-
-        nameInput.type = "text";
-        nameInput.value = item.name;
-        nameInput.maxLength = 40;
-
-        nameInput.addEventListener("input", () => {
-            interfaces[index].name = nameInput.value;
+        const response = await fetch(url, {
+            headers: {
+                "Content-Type": "application/json"
+            },
+            ...options
         });
 
-        nameCell.appendChild(nameInput);
+        const data = await response.json();
 
-        // Physical Network Port
-        const portCell = document.createElement("td");
-
-        const select = document.createElement("select");
-
-        select.className = "interface-select";
-
-        // Empty option
-        const emptyOption = document.createElement("option");
-
-        emptyOption.value = "";
-        emptyOption.textContent = "-- Select Network Port --";
-
-        select.appendChild(emptyOption);
-
-        // Available physical NICs
-        Object.keys(networkInterfaces).forEach(nic => {
-
-            const option = document.createElement("option");
-
-            option.value = nic;
-            option.textContent = nic;
-
-            select.appendChild(option);
-        });
-
-        // Restore previously selected NIC
-        select.value = item.nic || "";
-
-        // Update NIC selection
-        select.addEventListener("change", () => {
-            interfaces[index].nic = select.value;
-        });
-
-        portCell.appendChild(select);
-
-        // Action
-        const actionCell = document.createElement("td");
-
-        // WAN cannot be deleted
-        if (item.id !== "WAN") {
-
-            const deleteButton = document.createElement("button");
-
-            deleteButton.type = "button";
-            deleteButton.textContent = "Delete";
-
-            deleteButton.addEventListener("click", () => {
-                deleteInterface(item.id);
-            });
-
-            actionCell.appendChild(deleteButton);
+        if (!response.ok) {
+            throw new Error(data.error || "Request failed");
         }
 
-        tr.append(
-            interfaceCell,
-            nameCell,
-            portCell,
-            actionCell
-        );
-
-        rows.appendChild(tr);
-    });
-
-    // Update Add button
-    updateAddButton();
-}
-
-// Add logical interface
-function addInterface() {
-
-    const physicalCount = Object.keys(networkInterfaces).length;
-
-    if (interfaces.length >= physicalCount) {
-
-        showStatus(
-            "Maximum number of logical interfaces reached.",
-            "error"
-        );
-
-        return;
+        return data;
     }
 
-    const id = getNextInterfaceId();
+    // ---------------------------------
+    // STATUS
+    // ---------------------------------
 
-    interfaces.push({
-        id: id,
-        name: id,
-        nic: ""
-    });
+    function showStatus(message, type = "") {
 
-    renderAssignments();
+        status.textContent = message;
+        status.className = "status";
 
-    showStatus(`${id} interface added.`, "success");
-}
-
-// Delete logical interface
-function deleteInterface(id) {
-
-    // Protect WAN
-    if (id === "WAN") {
-        return;
+        if (type) {
+            status.classList.add(type);
+        }
     }
 
-    interfaces = interfaces.filter(
-        item => item.id !== id
-    );
+    // ---------------------------------
+    // LOAD PHYSICAL INTERFACES
+    // ---------------------------------
 
-    renderAssignments();
+    async function loadPhysicalInterfaces() {
 
-    showStatus(`${id} interface deleted.`, "success");
-}
+        const data = await apiRequest("/interfaces/ports");
 
-// Validate duplicate physical NICs before saving
-function validateAssignments() {
+        physicalInterfaces = data.interfaces || [];
 
-    const selectedNics = interfaces
-        .map(item => item.nic)
-        .filter(nic => nic !== "");
-
-    const duplicatedNics = selectedNics.filter(
-        (nic, index) => selectedNics.indexOf(nic) !== index
-    );
-
-    if (duplicatedNics.length > 0) {
-
-        return {
-            valid: false,
-            message: `Physical interface ${duplicatedNics[0]} is assigned more than once.`
-        };
+        if (!Array.isArray(physicalInterfaces)) {
+            throw new Error("Invalid physical interfaces data");
+        }
     }
 
-    return {
-        valid: true
-    };
-}
+    // ---------------------------------
+    // LOAD LOGICAL INTERFACES
+    // ---------------------------------
 
-// Save assignments
-async function saveAssignments() {
+    async function loadAssignments() {
 
-    // Validate before sending request
-    const validation = validateAssignments();
+        const data = await apiRequest("/interfaces/assignments");
 
-    if (!validation.valid) {
+        logicalInterfaces = Array.isArray(data.assignments)
+            ? data.assignments
+            : [];
 
-        showStatus(validation.message, "error");
+        logicalInterfaces = logicalInterfaces.map((item, index) => ({
+            id: `LI${index + 1}`,
+            nic: item.nic || ""
+        }));
 
-        return;
+        if (logicalInterfaces.length > physicalInterfaces.length) {
+            throw new Error(
+                "Logical interfaces exceed available physical interfaces"
+            );
+        }
+
+        renderAssignments();
     }
 
-    try {
+    // ---------------------------------
+    // RENDER
+    // ---------------------------------
 
-        saveButton.disabled = true;
+    function renderAssignments() {
 
-        showStatus("Saving assignments...");
+        rows.innerHTML = "";
 
-        const data = await apiRequest(
-            "/interfaces/assignments",
-            {
-                method: "PUT",
+        logicalInterfaces.forEach((item, index) => {
 
-                headers: {
-                    "Content-Type": "application/json"
-                },
+            const tr = document.createElement("tr");
 
-                body: JSON.stringify({
-                    interfaces
-                })
+            // Logical Interface
+            const interfaceCell = document.createElement("td");
+
+            interfaceCell.textContent = `LI${index + 1}`;
+
+            // Physical Interface
+            const portCell = document.createElement("td");
+
+            const select = document.createElement("select");
+
+            select.className = "interface-select";
+
+            const placeholder = document.createElement("option");
+
+            placeholder.value = "";
+            placeholder.textContent = "-- Select Network Port --";
+
+            select.appendChild(placeholder);
+
+            // Always display ALL physical interfaces
+            physicalInterfaces.forEach(nic => {
+
+                const option = document.createElement("option");
+
+                option.value = nic;
+                option.textContent = nic;
+
+                select.appendChild(option);
+            });
+
+            select.value = item.nic;
+
+            select.addEventListener("change", () => {
+
+                logicalInterfaces[index].nic = select.value;
+
+                showStatus();
+            });
+
+            portCell.appendChild(select);
+
+            // Action
+            const actionCell = document.createElement("td");
+
+            if (index > 0) {
+
+                const deleteButton = document.createElement("button");
+
+                deleteButton.type = "button";
+                deleteButton.textContent = "Delete";
+                deleteButton.className = "danger-button";
+
+                deleteButton.addEventListener("click", () => {
+
+                    logicalInterfaces.splice(index, 1);
+
+                    updateInterfaceIds();
+                    renderAssignments();
+
+                    showStatus("Interface removed.", "success");
+                });
+
+                actionCell.appendChild(deleteButton);
             }
-        );
 
-        showStatus(
-            data.message || "Assignments saved successfully.",
-            "success"
-        );
+            tr.appendChild(interfaceCell);
+            tr.appendChild(portCell);
+            tr.appendChild(actionCell);
 
-    } catch (error) {
-
-        showStatus(error.message, "error");
-
-    } finally {
-
-        saveButton.disabled = false;
-    }
-}
-
-// Event listeners
-addButton.addEventListener("click", addInterface);
-
-saveButton.addEventListener("click", saveAssignments);
-
-// Initialize
-async function initialize() {
-
-    try {
-
-        addButton.disabled = true;
-        saveButton.disabled = true;
-
-        await loadNetworkInterfaces();
-
-        await loadAssignments();
-
-    } catch (error) {
-
-        showStatus(error.message, "error");
-
-    } finally {
+            rows.appendChild(tr);
+        });
 
         updateAddButton();
-
-        saveButton.disabled = false;
     }
-}
 
-initialize();
+    // ---------------------------------
+    // UPDATE INTERFACE IDS
+    // ---------------------------------
+
+    function updateInterfaceIds() {
+
+        logicalInterfaces = logicalInterfaces.map((item, index) => ({
+            id: `LI${index + 1}`,
+            nic: item.nic
+        }));
+    }
+
+    // ---------------------------------
+    // ADD BUTTON VALIDATION
+    // ---------------------------------
+
+    function updateAddButton() {
+
+        const maxInterfaces = physicalInterfaces.length;
+
+        const currentInterfaces = logicalInterfaces.length;
+
+        addButton.disabled = currentInterfaces >= maxInterfaces;
+
+    }
+
+    // ---------------------------------
+    // ADD INTERFACE
+    // ---------------------------------
+
+    addButton.addEventListener("click", () => {
+
+        if (logicalInterfaces.length >= physicalInterfaces.length) {
+
+            showStatus(
+                "Maximum number of logical interfaces reached.",
+                "error"
+            );
+
+            updateAddButton();
+
+            return;
+        }
+
+        logicalInterfaces.push({
+            id: `LI${logicalInterfaces.length + 1}`,
+            nic: ""
+        });
+
+        renderAssignments();
+
+        showStatus("New interface added.", "success");
+    });
+
+    // ---------------------------------
+    // SAVE ASSIGNMENTS
+    // ---------------------------------
+
+    saveButton.addEventListener("click", async () => {
+
+        try {
+
+            showStatus("Saving assignments...");
+
+            saveButton.disabled = true;
+
+            const assignments = logicalInterfaces.map((item, index) => ({
+                id: `LI${index + 1}`,
+                nic: item.nic
+            }));
+
+            await apiRequest("/interfaces/assignments", {
+                method: "PUT",
+                body: JSON.stringify({
+                    interfaces: assignments
+                })
+            });
+
+            logicalInterfaces = assignments;
+
+            renderAssignments();
+
+            showStatus(
+                "Interface assignments saved successfully.",
+                "success"
+            );
+
+        } catch (error) {
+
+            showStatus(error.message, "error");
+
+        } finally {
+
+            saveButton.disabled = false;
+        }
+    });
+
+    // ---------------------------------
+    // INITIALIZE
+    // ---------------------------------
+
+    async function initialize() {
+
+        try {
+
+            addButton.disabled = true;
+            saveButton.disabled = true;
+
+            showStatus("Loading interfaces...");
+
+            await loadPhysicalInterfaces();
+            await loadAssignments();
+
+            showStatus("Interfaces loaded successfully.", "success");
+
+        } catch (error) {
+
+            showStatus(error.message, "error");
+
+        } finally {
+
+            saveButton.disabled = false;
+            updateAddButton();
+        }
+    }
+
+    initialize();
+
+});

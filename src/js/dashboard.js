@@ -5,7 +5,7 @@
         architecture: document.getElementById("architecture"),
         uptime: document.getElementById("uptime"),
         interfaceTableBody: document.getElementById("interface-table-body"),
-        interfaceCount: document.getElementById("interface-count"),
+        // interfaceCount: document.getElementById("interface-count"),
         cpuCores: document.getElementById("cpu-cores"),
         memoryUsage: document.getElementById("memory-usage"),
         memoryProgress: document.getElementById("memory-progress"),
@@ -41,7 +41,7 @@
     function renderInterfaces(interfaces) {
         const rows = Array.isArray(interfaces) ? interfaces : [];
         elements.interfaceTableBody.replaceChildren();
-        elements.interfaceCount.textContent = `${rows.length} interface${rows.length === 1 ? "" : "s"}`;
+        // elements.interfaceCount.textContent = `${rows.length} interface${rows.length === 1 ? "" : "s"}`;
 
         if (rows.length === 0) {
             const row = document.createElement("tr");

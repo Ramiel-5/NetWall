@@ -1,110 +1,187 @@
 const os = require("os");
+const fs = require("fs/promises");
 const path = require("path");
-const fs = require("fs");
+
+// ---------------------------------
+// CONFIGURATION
+// ---------------------------------
 
 const CONFIG_DIR = path.join(__dirname, "..", "data");
+
 const CONFIG_FILE = path.join(CONFIG_DIR, "interfaces.json");
 
-// Get available network interfaces, excluding loopback
+// ---------------------------------
+// GET PHYSICAL INTERFACES
+// ---------------------------------
+
 function getInterfaces() {
+
     const interfaces = os.networkInterfaces() || {};
 
-    return Object.fromEntries(
-        Object.entries(interfaces).filter(([name]) => {
-            const interfaceName = name.toLowerCase();
+    return Object.keys(interfaces).filter(name => {
 
-            return interfaceName !== "lo" &&
-                !/^lo\d*$/.test(interfaceName) &&
-                !interfaceName.includes("loopback");
-        })
-    );
-}
+        const interfaceName = name.toLowerCase();
 
-function createDefaultAssignments() {
-    return {
-        interfaces: [
-            {
-                id: "WAN",
-                name: "WAN",
-                nic: "",
-                enabled: true,
-                ipv4Type: "dhcp",
-                address: "",
-                prefix: "",
-                gateway: "",
-                mtu: 1500
-            },
-            {
-                id: "LAN",
-                name: "LAN",
-                nic: "",
-                enabled:true,
-                ipv4Type: "static",
-                address: "192.168.10.10",
-                prefix: "24",
-                gateway: "",
-                mtu: 1500
-            }
-        ]
-    };
-}
-// Read interface assignments
-async function readAssignments() {
-    try {
-        const data = await fs.promises.readFile(
-            CONFIG_FILE,
-            "utf8"
+        return (
+            interfaceName !== "lo" &&
+            !interfaceName.startsWith("lo") &&
+            !interfaceName.includes("loopback")
         );
 
-        const config = JSON.parse(data);
+    });
+}
 
-        if (!config || !Array.isArray(config.interfaces)) {
-            throw new Error("Invalid interface configuration");
+// ---------------------------------
+// READ ASSIGNMENTS
+// ---------------------------------
+
+async function readAssignments() {
+
+    try {
+
+        const content = await fs.readFile(CONFIG_FILE, "utf8");
+
+        const data = JSON.parse(content);
+
+        if (!Array.isArray(data.interfaces)) {
+            throw new Error("Invalid interfaces configuration");
         }
 
-        return config;
+        return data;
 
     } catch (error) {
+
         if (error.code === "ENOENT") {
-            const defaults = createDefaultAssignments();
 
-            await saveAssignments(defaults.interfaces);
-
-            return defaults;
+            return {
+                interfaces: []
+            };
         }
 
         throw error;
     }
 }
 
-// Save interface assignments
+// ---------------------------------
+// VALIDATION ERROR
+// ---------------------------------
+
+function validationError(message, statusCode = 400) {
+
+    const error = new Error(message);
+
+    error.statusCode = statusCode;
+
+    return error;
+}
+
+// ---------------------------------
+// SAVE ASSIGNMENTS
+// ---------------------------------
+
 async function saveAssignments(assignments) {
-    if (!Array.isArray(assignments)) {
-        throw new Error("Invalid assignments data");
+
+    // Get current physical interfaces
+    const physicalInterfaces = getInterfaces();
+
+    // Check PI count
+    if (assignments.length > physicalInterfaces.length) {
+
+        throw validationError(
+            "Logical interfaces cannot exceed physical interfaces."
+        );
     }
 
-    await fs.promises.mkdir(CONFIG_DIR, {
-        recursive: true,
-        mode: 0o700
+    // Validate interface data
+    const normalizedAssignments = assignments.map((item, index) => {
+
+        if (!item || typeof item.nic !== "string") {
+
+            throw validationError(
+                `Invalid data for LI${index + 1}.`
+            );
+        }
+
+        return {
+            id: `LI${index + 1}`,
+            nic: item.nic.trim()
+        };
     });
 
-    const config = {
-        interfaces: assignments
+    // Check empty network ports
+    for (const item of normalizedAssignments) {
+
+        if (!item.nic) {
+
+            throw validationError(
+                `${item.id} has no network port assigned.`
+            );
+        }
+    }
+
+    // Check whether selected PI exists
+    for (const item of normalizedAssignments) {
+
+        if (!physicalInterfaces.includes(item.nic)) {
+
+            throw validationError(
+                `Physical interface ${item.nic} does not exist.`
+            );
+        }
+    }
+
+    // Check duplicate PI
+    const usedInterfaces = new Set();
+
+    for (const item of normalizedAssignments) {
+
+        if (usedInterfaces.has(item.nic)) {
+
+            throw validationError(
+                `Physical Interface ${item.nic} is assigned to multiple Logical Interfaces.`
+            );
+        }
+
+        usedInterfaces.add(item.nic);
+    }
+
+    // Create configuration directory
+    await fs.mkdir(CONFIG_DIR, {
+        recursive: true
+    });
+
+    // Prepare JSON
+    const data = {
+        interfaces: normalizedAssignments
     };
 
+    // Write temporary file first
     const tempFile = `${CONFIG_FILE}.tmp`;
 
-    await fs.promises.writeFile(
-        tempFile,
-        JSON.stringify(config, null, 2),
-        {
-            encoding: "utf8",
-            mode: 0o600
-        }
-    );
+    try {
 
-    await fs.promises.rename(tempFile, CONFIG_FILE);
+        await fs.writeFile(
+            tempFile,
+            JSON.stringify(data, null, 4),
+            "utf8"
+        );
+
+        // Replace configuration atomically
+        await fs.rename(tempFile, CONFIG_FILE);
+
+    } catch (error) {
+
+        await fs.unlink(tempFile).catch(() => {});
+
+        throw error;
+    }
+
+    return data;
 }
+
+// ---------------------------------
+// EXPORT
+// ---------------------------------
 
 module.exports = {
     getInterfaces,
