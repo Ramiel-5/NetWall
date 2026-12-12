@@ -29,7 +29,6 @@
             </button>
         </header>
 
-
         <!-- System Information -->
         <section class="dashboard-section" aria-labelledby="system-heading">
 
@@ -63,7 +62,6 @@
 
         </section>
 
-
         <!-- Network Interfaces -->
         <section class="dashboard-section" aria-labelledby="interfaces-heading">
 
@@ -79,7 +77,8 @@
                         <tr>
                             <th>Logical Interface</th>
                             <th>Network Port</th>
-                            <th>IP Address</th>
+                            <th>IPv4 Address</th>
+                            <th>IPv6 Address</th>
                             <th>MAC Address</th>
                             <th>Status</th>
                         </tr>
@@ -87,7 +86,7 @@
 
                     <tbody id="interface-table-body">
                         <tr>
-                            <td colspan="5" class="dashboard-empty">
+                            <td colspan="6" class="dashboard-empty">
                                 Loading interfaces...
                             </td>
                         </tr>
@@ -98,7 +97,6 @@
             </div>
 
         </section>
-
 
         <!-- System Resources -->
         <section class="dashboard-section" aria-labelledby="resources-heading">
@@ -118,7 +116,6 @@
                         Logical processor count
                     </small>
                 </article>
-
 
                 <article class="dashboard-card memory-card">
 
@@ -146,7 +143,6 @@
 
                 </article>
 
-
                 <article class="dashboard-card">
                     <span class="dashboard-label">
                         System Load (1 / 5 / 15 min)
@@ -162,7 +158,6 @@
             </div>
 
         </section>
-
 
         <p
             id="dashboard-status"

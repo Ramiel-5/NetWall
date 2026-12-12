@@ -45,64 +45,16 @@
     function createCell(text, className = "") {
         const cell = document.createElement("td");
 
-        cell.textContent = text;
+        cell.textContent =
+            text === undefined || text === null || text === ""
+                ? "-"
+                : String(text);
 
         if (className) {
             cell.className = className;
         }
 
         return cell;
-    }
-
-    // --------------------------------------------------
-    // Format IP addresses
-    // --------------------------------------------------
-
-    function formatAddresses(addresses) {
-        if (!Array.isArray(addresses) || addresses.length === 0) {
-            return "No IP address";
-        }
-
-        const ipv4 = [];
-        const ipv6 = [];
-
-        addresses.forEach(item => {
-            if (!item || !item.address) return;
-
-            const family = String(item.family).toLowerCase();
-
-            // Prefer cidr from OS data.
-            let address = item.cidr || item.address;
-
-            // If cidr is numeric, append it to address.
-            if (
-                item.cidr !== null &&
-                item.cidr !== undefined &&
-                String(item.cidr).match(/^\d+$/)
-            ) {
-                address = `${item.address}/${item.cidr}`;
-            }
-
-            if (family === "ipv4" || family === "4") {
-                ipv4.push(address);
-            } else if (family === "ipv6" || family === "6") {
-                ipv6.push(address);
-            }
-        });
-
-        const result = [];
-
-        if (ipv4.length) {
-            result.push(`IPv4: ${ipv4.join(", ")}`);
-        }
-
-        if (ipv6.length) {
-            result.push(`IPv6: ${ipv6.join(", ")}`);
-        }
-
-        return result.length
-            ? result.join(" | ")
-            : "No IP address";
     }
 
     // --------------------------------------------------
@@ -145,7 +97,7 @@
                 "dashboard-empty"
             );
 
-            cell.colSpan = 5;
+            cell.colSpan = 6;
 
             row.appendChild(cell);
             elements.interfaceTableBody.appendChild(row);
@@ -157,17 +109,29 @@
             const row = document.createElement("tr");
 
             const physical = item.physical || "";
-            const addressText = physical
-                ? formatAddresses(item.addresses)
-                : "Not assigned";
-
             const status = item.status || "unknown";
 
             row.append(
                 createCell(item.logical || item.id || "Unknown"),
-                createCell(physical || "Not assigned"),
-                createCell(addressText, "interface-addresses"),
-                createCell(item.mac || "-"),
+
+                createCell(
+                    physical || "Not assigned"
+                ),
+
+                createCell(
+                    physical ? item.ipv4 : "-",
+                    "interface-ipv4"
+                ),
+
+                createCell(
+                    physical ? item.ipv6 : "-",
+                    "interface-ipv6"
+                ),
+
+                createCell(
+                    item.mac || "-"
+                ),
+
                 createCell(
                     status,
                     `interface-status ${getStatusClass(status)}`
@@ -253,7 +217,6 @@
             "Updating dashboard...";
 
         try {
-            // If dashboard router is mounted at /dashboard:
             const response = await fetch("/data", {
                 method: "GET",
                 cache: "no-store",
