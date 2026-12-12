@@ -1,55 +1,83 @@
+<%
+    const currentPage = typeof activePage !== "undefined" ? activePage : "";
+    const isAssignmentPage = currentPage === "assignments" || currentPage === "interfaces";
+%>
+
 <aside class="sidebar">
-    <div class="sidebar-brand">
-        <div class="brand-icon">F</div>
+    <a href="/" class="sidebar-brand">
+        <div class="brand-icon">N</div>
         <div class="brand-info">
             <h2>NETWALL</h2>
-            <span>Management System</span>
+            <span>Firewall Management</span>
         </div>
-    </div>
-
-    <div class="sidebar-section">Status</div>
+    </a>
 
     <nav class="sidebar-nav">
-        <a href="/" class="sidebar-link <%= activePage === 'dashboard' ? 'active' : '' %>">
+
+        <div class="sidebar-section">Status</div>
+
+        <a href="/" class="sidebar-link <%= currentPage === 'dashboard' ? 'active' : '' %>">
+            <span class="nav-icon">◈</span>
             <span>Dashboard</span>
         </a>
 
-        <!-- <a href="/logs" class="sidebar-link <%= activePage === 'logs' ? 'active' : '' %>">
-            <span>System Logs</span>
-        </a> -->
-
         <div class="sidebar-section">Interfaces</div>
 
-        <a id="assignment-link"
-           href="/interfaces"
-           class="sidebar-link <%= activePage === 'assignments' ? 'active' : '' %>">
-            <span>Assignment</span>
+        <a
+            id="assignment-link"
+            href="/interfaces"
+            class="sidebar-link <%= isAssignmentPage ? 'active' : '' %>">
+            <span class="nav-icon">▦</span>
+            <span>Assignments</span>
         </a>
 
         <div id="logical-interface-list"></div>
 
         <div class="sidebar-section">Firewall</div>
 
-        <a href="/firewall" class="sidebar-link <%= activePage === 'firewall' ? 'active' : '' %>">
+        <a href="/firewall"
+           class="sidebar-link <%= currentPage === 'firewall' ? 'active' : '' %>">
+            <span class="nav-icon">⬡</span>
             <span>Rules</span>
         </a>
-        <a href="/nat" class="<%= activePage === 'nat' ? 'active' : '' %>">
-    NAT
-</a>
-        <!-- <a href="/alias" class="sidebar-link <%= activePage === 'alias' ? 'active' : '' %>">
-            <span>Alias</span>
-        </a> -->
+
+        <a href="/nat"
+           class="sidebar-link <%= currentPage === 'nat' ? 'active' : '' %>">
+            <span class="nav-icon">⇄</span>
+            <span>NAT</span>
+        </a>
 
         <div class="sidebar-section">Diagnostics</div>
-    <a href="/routes" class="sidebar-link <%= activePage === 'routes' ? 'active' : '' %>">
-            <span>Routes</span>
+
+        <a href="/routes"
+           class="sidebar-link <%= currentPage === 'routes' ? 'active' : '' %>">
+            <span class="nav-icon">⇢</span>
+            <span>Routing Table</span>
         </a>
-        <a href="/arp" class="sidebar-link <%= activePage === 'arp' ? 'active' : '' %>">
+
+        <a href="/arp"
+           class="sidebar-link <%= currentPage === 'arp' ? 'active' : '' %>">
+            <span class="nav-icon">⌘</span>
             <span>ARP Table</span>
         </a>
+
+        <!-- <a href="/logs"
+           class="sidebar-link <%= currentPage === 'logs' ? 'active' : '' %>">
+            <span class="nav-icon">≡</span>
+            <span>System Logs</span>
+        </a>
+
+        <a href="/diagnostics"
+           class="sidebar-link <%= currentPage === 'diagnostics' ? 'active' : '' %>">
+            <span class="nav-icon">⌕</span>
+            <span>Diagnostics</span>
+        </a> -->
+
     </nav>
 
-    <div class="sidebar-version">Version 1.0.0 Alpha</div>
+    <div class="sidebar-footer">
+        <span class="sidebar-version">NetWall v1.0.0 Alpha</span>
+    </div>
 </aside>
 
 <script src="/js/sidebar.js" defer></script>

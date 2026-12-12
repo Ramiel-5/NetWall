@@ -1,37 +1,36 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Interface Assignments - NetWall</title>
-
     <link rel="stylesheet" href="/css/style.css">
 </head>
 
 <body>
-
-    <%- include('partials/sidebar', { activePage: 'interfaces' }) %>
+    <%- include("partials/sidebar", { activePage: "assignments" }) %>
 
     <main class="content assignment-page">
 
-        <section class="dashboard-section">
-            <div class="dashboard-section-heading">
-                <h2>Interfaces / Interface Assignments</h2>
+        <header class="page-header">
+            <div>
+                <div class="breadcrumb">Interfaces / Configuration</div>
+                <h1>Interface Assignments</h1>
+                <p>Assign physical network ports to logical interfaces.</p>
             </div>
-        </section>
+        </header>
 
         <section class="content-section">
 
             <div class="section-header">
-                <h2>Network Interfaces</h2>
+                <div>
+                    <h2>Network Interfaces</h2>
+                    <p>Manage WAN, LAN and optional interfaces.</p>
+                </div>
             </div>
 
             <div class="table-container">
-
                 <table class="assignment-table">
-
                     <thead>
                         <tr>
                             <th>Interface</th>
@@ -41,28 +40,24 @@
                         </tr>
                     </thead>
 
-                    <tbody id="assignment-rows"></tbody>
-
+                    <tbody id="assignment-rows">
+                        <tr>
+                            <td colspan="4" class="table-empty">
+                                Loading interfaces...
+                            </td>
+                        </tr>
+                    </tbody>
                 </table>
-
             </div>
 
             <div class="assignment-actions">
-
-                <button
-                    type="button"
-                    id="add-button"
-                    class="secondary-button">
+                <button type="button" id="add-button" class="secondary-button">
                     Add Interface
                 </button>
 
-                <button
-                    type="button"
-                    id="save-button"
-                    class="primary-button">
-                    Save
+                <button type="button" id="save-button" class="primary-button">
+                    Save Assignments
                 </button>
-
             </div>
 
             <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -72,6 +67,5 @@
     </main>
 
     <script src="/js/assignment.js"></script>
-
 </body>
 </html>

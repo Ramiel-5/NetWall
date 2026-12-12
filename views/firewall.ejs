@@ -3,56 +3,101 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NetWall - Firewall</title>
+    <title>Firewall - NetWall</title>
     <link rel="stylesheet" href="/css/style.css">
 </head>
+
 <body>
-    <%- include('partials/sidebar', { activePage: 'firewall' }) %>
+    <%- include("partials/sidebar", { activePage: "firewall" }) %>
 
     <main class="content firewall-page">
+
         <header class="page-header">
             <div>
+                <div class="breadcrumb">Firewall / Rules</div>
                 <h1>Firewall</h1>
                 <p>Manage filtering rules and tracked connections.</p>
             </div>
-            <button id="apply-rules-btn" type="button">Apply Rules</button>
+
+            <button id="apply-rules-btn" type="button" class="primary-button">
+                Apply Rules
+            </button>
         </header>
 
         <nav class="firewall-tabs" aria-label="Firewall sections">
-            <button type="button" class="firewall-tab active" data-tab="rules">Filter Rules</button>
-            <button type="button" class="firewall-tab" data-tab="states">States</button>
+            <button type="button" class="firewall-tab active" data-tab="rules">
+                Filter Rules
+            </button>
+
+            <button type="button" class="firewall-tab" data-tab="states">
+                States
+            </button>
         </nav>
 
-        <section id="rules-panel" class="firewall-panel active">
+        <section id="rules-panel" class="firewall-panel">
+
             <div class="firewall-toolbar">
-                <div><strong id="rule-count">0</strong> rules</div>
-                <button id="add-rule-btn" type="button">Add Rule</button>
+                <div>
+                    <h2>Firewall Rules</h2>
+                    <p><strong id="rule-count">0</strong> configured rules</p>
+                </div>
+
+                <button id="add-rule-btn" type="button" class="primary-button">
+                    Add Rule
+                </button>
             </div>
+
             <% if (!interfaces || interfaces.length === 0) { %>
-                <p class="notice">No assigned network interfaces were found. Assign a NIC to WAN, LAN or OPT before creating an interface rule. Floating rules remain available.</p>
+                <div class="notice">
+                    No assigned network interfaces were found.
+                    Assign a NIC to WAN, LAN or OPT before creating an interface rule.
+                    Floating rules remain available.
+                </div>
             <% } %>
-            <div class="table-responsive">
+
+            <div class="table-container">
                 <table class="firewall-table">
                     <thead>
                         <tr>
-                            <th>#</th><th>Interface</th><th>Action</th><th>Protocol</th>
-                            <th>Source</th><th>Source Port</th><th>Destination</th>
-                            <th>Destination Port</th><th>State</th><th>Description</th>
-                            <th>Status</th><th>Actions</th>
+                            <th>#</th>
+                            <th>Interface</th>
+                            <th>Action</th>
+                            <th>Protocol</th>
+                            <th>Source</th>
+                            <th>Source Port</th>
+                            <th>Destination</th>
+                            <th>Destination Port</th>
+                            <th>State</th>
+                            <th>Description</th>
+                            <th>Status</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
+
                     <tbody id="firewall-rule-body">
-                        <tr><td colspan="12">Loading rules...</td></tr>
+                        <tr>
+                            <td colspan="12" class="table-empty">Loading rules...</td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
+
         </section>
 
         <section id="states-panel" class="firewall-panel" hidden>
-            <div class="firewall-toolbar state-toolbar">
-                <div><strong id="state-count">0</strong> active states</div>
+
+            <div class="firewall-toolbar">
+                <div>
+                    <h2>Connection States</h2>
+                    <p><strong id="state-count">0</strong> active states</p>
+                </div>
+
                 <div class="state-filters">
-                    <input id="state-search" type="search" placeholder="Search IP, port or state">
+                    <input
+                        id="state-search"
+                        type="search"
+                        placeholder="Search IP, port or state">
+
                     <select id="state-protocol">
                         <option value="">All protocols</option>
                         <option value="tcp">TCP</option>
@@ -60,79 +105,136 @@
                         <option value="icmp">ICMP</option>
                         <option value="icmpv6">ICMPv6</option>
                     </select>
-                    <button id="refresh-states-btn" type="button">Refresh</button>
+
+                    <button id="refresh-states-btn" type="button" class="secondary-button">
+                        Refresh
+                    </button>
                 </div>
             </div>
-            <div class="table-responsive">
+
+            <div class="table-container">
                 <table class="firewall-table">
                     <thead>
-                        <tr><th>Protocol</th><th>Source</th><th>Source Port</th>
-                            <th>Destination</th><th>Destination Port</th><th>State</th><th>Action</th></tr>
+                        <tr>
+                            <th>Protocol</th>
+                            <th>Source</th>
+                            <th>Source Port</th>
+                            <th>Destination</th>
+                            <th>Destination Port</th>
+                            <th>State</th>
+                            <th>Action</th>
+                        </tr>
                     </thead>
+
                     <tbody id="firewall-state-body">
-                        <tr><td colspan="7">Open States to load connections.</td></tr>
+                        <tr>
+                            <td colspan="7" class="table-empty">
+                                Open States to load connections.
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
+
         </section>
 
-        <p id="firewall-status" role="status" aria-live="polite"></p>
+        <p id="firewall-status" class="status" role="status" aria-live="polite"></p>
+
     </main>
 
+    <!-- Add / Edit Rule Modal -->
     <div id="rule-modal" class="modal" aria-hidden="true">
         <div class="modal-content">
+
             <div class="modal-header">
-                <h2 id="modal-title">Add Firewall Rule</h2>
-                <button id="close-modal-btn" type="button" aria-label="Close">×</button>
+                <div>
+                    <h2 id="modal-title">Add Firewall Rule</h2>
+                    <p>Configure the rule parameters.</p>
+                </div>
+
+                <button id="close-modal-btn" type="button" aria-label="Close">
+                    &times;
+                </button>
             </div>
+
             <form id="firewall-rule-form">
+
                 <input type="hidden" id="rule-id">
-                <label for="interface">Interface</label>
-                <select id="interface" required>
-                    <% (interfaces || []).forEach(item => { %>
-                        <option value="<%= item.id %>"><%= item.name %> (<%= item.nic %>)</option>
-                    <% }) %>
-                    <option value="FLOATING">Floating</option>
-                </select>
 
-                <label for="action">Action</label>
-                <select id="action" required>
-                    <option value="ACCEPT">Pass</option>
-                    <option value="DROP">Block</option>
-                    <option value="REJECT">Reject</option>
-                </select>
+                <div class="form-group">
+                    <label for="interface">Interface</label>
+                    <select id="interface" required>
+                        <% (interfaces || []).forEach(item => { %>
+                            <option value="<%= item.id %>">
+                                <%= item.name %> (<%= item.nic %>)
+                            </option>
+                        <% }) %>
+                        <option value="FLOATING">Floating</option>
+                    </select>
+                </div>
 
-                <label for="protocol">Protocol</label>
-                <select id="protocol" required>
-                    <option value="all">Any</option>
-                    <option value="tcp">TCP</option>
-                    <option value="udp">UDP</option>
-                    <option value="icmp">ICMP (IPv4)</option>
-                    <option value="icmpv6">ICMPv6</option>
-                </select>
+                <div class="form-group">
+                    <label for="action">Action</label>
+                    <select id="action" required>
+                        <option value="ACCEPT">Pass</option>
+                        <option value="DROP">Block</option>
+                        <option value="REJECT">Reject</option>
+                    </select>
+                </div>
 
-                <label for="source">Source IPv4/IPv6 or CIDR</label>
-                <input id="source" type="text" placeholder="Any">
-                <label for="source-port">Source Port</label>
-                <input id="source-port" type="number" min="1" max="65535">
+                <div class="form-group">
+                    <label for="protocol">Protocol</label>
+                    <select id="protocol" required>
+                        <option value="all">Any</option>
+                        <option value="tcp">TCP</option>
+                        <option value="udp">UDP</option>
+                        <option value="icmp">ICMP (IPv4)</option>
+                        <option value="icmpv6">ICMPv6</option>
+                    </select>
+                </div>
 
-                <label for="destination">Destination IPv4/IPv6 or CIDR</label>
-                <input id="destination" type="text" placeholder="Any">
-                <label for="destination-port">Destination Port</label>
-                <input id="destination-port" type="number" min="1" max="65535">
+                <div class="form-group">
+                    <label for="source">Source IPv4/IPv6 or CIDR</label>
+                    <input id="source" type="text" placeholder="Any">
+                </div>
 
-                <label for="state-type">State Type</label>
-                <select id="state-type">
-                    <option value="keep">Keep State</option>
-                </select>
+                <div class="form-group">
+                    <label for="source-port">Source Port</label>
+                    <input id="source-port" type="number" min="1" max="65535">
+                </div>
 
-                <label for="description">Description</label>
-                <input id="description" type="text" maxlength="200">
+                <div class="form-group">
+                    <label for="destination">Destination IPv4/IPv6 or CIDR</label>
+                    <input id="destination" type="text" placeholder="Any">
+                </div>
+
+                <div class="form-group">
+                    <label for="destination-port">Destination Port</label>
+                    <input id="destination-port" type="number" min="1" max="65535">
+                </div>
+
+                <div class="form-group">
+                    <label for="state-type">State Type</label>
+                    <select id="state-type">
+                        <option value="keep">Keep State</option>
+                    </select>
+                </div>
+
+                <div class="form-group full-width">
+                    <label for="description">Description</label>
+                    <input id="description" type="text" maxlength="200">
+                </div>
 
                 <div class="modal-actions">
-                    <button id="save-rule-btn" type="submit">Save Rule</button>
-                    <button id="cancel-rule-btn" type="button">Cancel</button>
+                    <button id="save-rule-btn" type="submit" class="primary-button">
+                        Save Rule
+                    </button>
+
+                    <button id="cancel-rule-btn" type="button" class="secondary-button">
+                        Cancel
+                    </button>
                 </div>
+
             </form>
         </div>
     </div>

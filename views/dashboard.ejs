@@ -1,17 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Dashboard - NetWall</title>
-
     <link rel="stylesheet" href="/css/style.css">
 </head>
 
 <body>
-
     <%- include("partials/sidebar", {
         activePage: "dashboard",
         interfaces: interfaces
@@ -21,19 +17,22 @@
 
         <header class="page-header">
             <div>
-                <h1>Status &gt; Dashboard</h1>
+                <div class="breadcrumb">Status / Overview</div>
+                <h1>Dashboard</h1>
+                <p>Monitor your firewall system and network interfaces.</p>
             </div>
 
-            <button id="refresh-button" class="refresh-button" type="button">
-                <span aria-hidden="true">&#8635;</span> Refresh
+            <button id="refresh-button" class="primary-button" type="button">
+                Refresh
             </button>
         </header>
 
-        <!-- System Information -->
-        <section class="dashboard-section" aria-labelledby="system-heading">
-
-            <div class="dashboard-section-heading">
-                <h2 id="system-heading">System Information</h2>
+        <section class="dashboard-section">
+            <div class="section-header">
+                <div>
+                    <h2>System Information</h2>
+                    <p>Basic information about this firewall.</p>
+                </div>
             </div>
 
             <div class="dashboard-info-grid system-info-grid">
@@ -59,20 +58,18 @@
                 </article>
 
             </div>
-
         </section>
 
-        <!-- Network Interfaces -->
-        <section class="dashboard-section" aria-labelledby="interfaces-heading">
-
-            <div class="dashboard-section-heading">
-                <h2 id="interfaces-heading">Interfaces</h2>
+        <section class="dashboard-section">
+            <div class="section-header">
+                <div>
+                    <h2>Network Interfaces</h2>
+                    <p>Current status and addresses of assigned interfaces.</p>
+                </div>
             </div>
 
-            <div class="dashboard-table-container">
-
+            <div class="table-container">
                 <table class="dashboard-table">
-
                     <thead>
                         <tr>
                             <th>Logical Interface</th>
@@ -86,91 +83,67 @@
 
                     <tbody id="interface-table-body">
                         <tr>
-                            <td colspan="6" class="dashboard-empty">
+                            <td colspan="6" class="table-empty">
                                 Loading interfaces...
                             </td>
                         </tr>
                     </tbody>
-
                 </table>
-
             </div>
-
         </section>
 
-        <!-- System Resources -->
-        <section class="dashboard-section" aria-labelledby="resources-heading">
-
-            <div class="dashboard-section-heading">
-                <h2 id="resources-heading">System Resources</h2>
+        <section class="dashboard-section">
+            <div class="section-header">
+                <div>
+                    <h2>System Resources</h2>
+                    <p>Current resource utilization.</p>
+                </div>
             </div>
 
             <div class="dashboard-info-grid resource-info-grid">
 
                 <article class="dashboard-card">
                     <span class="dashboard-label">CPU Cores</span>
-
                     <strong id="cpu-cores" class="dashboard-value">-</strong>
-
-                    <small class="dashboard-description">
-                        Logical processor count
-                    </small>
+                    <small class="dashboard-description">Logical processor count</small>
                 </article>
 
                 <article class="dashboard-card memory-card">
-
                     <div class="memory-heading">
                         <span class="dashboard-label">Memory Usage</span>
-
                         <strong id="memory-usage" class="dashboard-value">-</strong>
                     </div>
 
                     <div
                         class="resource-progress"
+                        id="memory-progress-track"
                         role="progressbar"
                         aria-label="Memory usage"
                         aria-valuemin="0"
                         aria-valuemax="100"
-                        aria-valuenow="0"
-                        id="memory-progress-track"
-                    >
+                        aria-valuenow="0">
+
                         <div id="memory-progress"></div>
                     </div>
 
-                    <small id="memory-detail" class="dashboard-description">
-                        -
-                    </small>
-
+                    <small id="memory-detail" class="dashboard-description">-</small>
                 </article>
 
                 <article class="dashboard-card">
-                    <span class="dashboard-label">
-                        System Load (1 / 5 / 15 min)
-                    </span>
-
+                    <span class="dashboard-label">System Load</span>
                     <strong id="load-average" class="dashboard-value">-</strong>
-
-                    <small class="dashboard-description">
-                        Load average
-                    </small>
+                    <small class="dashboard-description">1 / 5 / 15 minutes</small>
                 </article>
 
             </div>
-
         </section>
 
-        <p
-            id="dashboard-status"
-            class="dashboard-status"
-            role="status"
-            aria-live="polite"
-        >
+        <p id="dashboard-status" class="status" role="status" aria-live="polite">
             Waiting for system data...
         </p>
 
     </main>
 
     <script src="/js/dashboard.js" defer></script>
-
 </body>
 </html>

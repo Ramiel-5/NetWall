@@ -1,36 +1,36 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Outbound NAT - NetWall</title>
-
     <link rel="stylesheet" href="/css/style.css">
 </head>
 
 <body>
+    <%- include("partials/sidebar", { activePage: "nat" }) %>
 
-    <%- include('partials/sidebar', { activePage: 'nat' }) %>
+    <main class="content nat-page">
 
-    <main class="content">
-
-        <section class="dashboard-section">
-            <div class="dashboard-section-heading">
-                <h2>Firewall / NAT / Outbound</h2>
+        <header class="page-header">
+            <div>
+                <div class="breadcrumb">Firewall / NAT / Outbound</div>
+                <h1>Outbound NAT</h1>
+                <p>Configure source network address translation.</p>
             </div>
-        </section>
+        </header>
 
         <section class="content-section">
 
             <div class="section-header">
-                <h2>Outbound NAT Configuration</h2>
+                <div>
+                    <h2>Outbound NAT Configuration</h2>
+                    <p>Choose how outbound NAT rules are generated.</p>
+                </div>
             </div>
 
             <div class="form-group">
                 <label for="nat-mode">Outbound NAT Mode</label>
-
                 <select id="nat-mode">
                     <option value="automatic">Automatic</option>
                     <option value="hybrid">Hybrid</option>
@@ -62,16 +62,16 @@
         <section class="content-section">
 
             <div class="section-header">
-                <h2>Manual Outbound NAT Rules</h2>
+                <div>
+                    <h2>Manual Outbound NAT Rules</h2>
+                    <p>
+                        Manual rules are used in Manual mode.
+                        In Hybrid mode, they are added alongside automatic rules.
+                    </p>
+                </div>
             </div>
 
-            <p>
-                Manual rules are used in Manual mode.
-                In Hybrid mode, they are added alongside Automatic rules.
-            </p>
-
             <div class="table-container">
-
                 <table>
                     <thead>
                         <tr>
@@ -82,12 +82,15 @@
                         </tr>
                     </thead>
 
-                    <tbody id="nat-rule-rows"></tbody>
+                    <tbody id="nat-rule-rows">
+                        <tr>
+                            <td colspan="4" class="table-empty">Loading rules...</td>
+                        </tr>
+                    </tbody>
                 </table>
-
             </div>
 
-            <form id="nat-rule-form">
+            <form id="nat-rule-form" class="nat-rule-form">
 
                 <input type="hidden" id="nat-rule-id">
 
@@ -105,11 +108,11 @@
                     <input
                         type="text"
                         id="nat-description"
-                        maxlength="200">
+                        maxlength="200"
+                        placeholder="Optional description">
                 </div>
 
                 <div class="assignment-actions">
-
                     <button
                         type="submit"
                         id="nat-rule-save"
@@ -123,7 +126,6 @@
                         class="secondary-button">
                         Cancel
                     </button>
-
                 </div>
 
             </form>
@@ -133,6 +135,5 @@
     </main>
 
     <script src="/js/nat.js"></script>
-
 </body>
 </html>

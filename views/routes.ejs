@@ -1,62 +1,66 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>NetWall - Routing Table</title>
-
+    <title>Routing Table - NetWall</title>
     <link rel="stylesheet" href="/css/style.css">
 </head>
 
 <body>
-
-    <%- include('partials/sidebar') %>
+    <%- include("partials/sidebar", { activePage: "routes" }) %>
 
     <main class="content">
 
-        <div class="page-header">
+        <header class="page-header">
             <div>
+                <div class="breadcrumb">Diagnostics / Routing</div>
                 <h1>Routing Table</h1>
-                <p>Routing / Routes</p>
+                <p>View the routes currently installed in the system.</p>
             </div>
-        </div>
+        </header>
 
-        <div class="route-summary">
-            <span>Total Routes: </span>
-            <strong id="route-count">0</strong>
-        </div>
+        <section class="content-section">
 
-        <div class="table-container">
+            <div class="section-header">
+                <div>
+                    <h2>System Routes</h2>
+                    <p>Current IPv4 and network routing information.</p>
+                </div>
 
-            <table>
-                <thead>
-                    <tr>
-                        <th>Destination</th>
-                        <th>Gateway</th>
-                        <th>Flags</th>
-                        <th>Use</th>
-                        <th>MTU</th>
-                        <th>Netif</th>
-                        <th>Expire</th>
-                    </tr>
-                </thead>
+                <div class="summary-badge">
+                    Total Routes: <strong id="route-count">0</strong>
+                </div>
+            </div>
 
-                <tbody id="route-table-body">
-                    <tr>
-                        <td colspan="7">Loading...</td>
-                    </tr>
-                </tbody>
-            </table>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Destination</th>
+                            <th>Gateway</th>
+                            <th>Flags</th>
+                            <th>Use</th>
+                            <th>MTU</th>
+                            <th>Netif</th>
+                            <th>Expire</th>
+                        </tr>
+                    </thead>
 
-        </div>
+                    <tbody id="route-table-body">
+                        <tr>
+                            <td colspan="7" class="table-empty">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
 
-        <p id="route-status"></p>
+            <p id="route-status" class="status" role="status" aria-live="polite"></p>
+
+        </section>
 
     </main>
 
     <script src="/js/route.js"></script>
-
 </body>
 </html>

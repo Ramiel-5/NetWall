@@ -5,78 +5,125 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>NetWall - Interface Configuration</title>
+    <title>Interface Configuration - NetWall</title>
 
     <link rel="stylesheet" href="/css/style.css">
 </head>
 
 <body>
 
-    <%- include('partials/sidebar', {
-        activePage: 'interfaces',
+    <%- include("partials/sidebar", {
+        activePage: "interfaces",
         interfaces: interfaces
     }) %>
 
-    <main class="main-content">
+    <main class="content interface-config-page">
 
+        <!-- Page Header -->
         <header class="page-header">
             <div>
+                <div class="breadcrumb">
+                    Interfaces / Configuration
+                </div>
+
                 <h1>Interface Configuration</h1>
 
-                <div class="interface-settings-breadcrumb">
-                    <span>
+                <p class="interface-settings-breadcrumb">
+                    <strong>
                         <%= interfaceItem.name || interfaceItem.id %>
+                    </strong>
+
+                    <span>
                         (<%= interfaceItem.nic || "Not assigned" %>)
                     </span>
-                </div>
+                </p>
             </div>
         </header>
 
+
         <form
             id="interface-config-form"
-            data-interface-id="<%= interfaceItem.id %>"
-        >
+            data-interface-id="<%= interfaceItem.id %>">
 
-            <!-- General Configuration -->
+
+            <!-- ================================= -->
+            <!-- GENERAL CONFIGURATION             -->
+            <!-- ================================= -->
+
             <section class="settings-section">
 
-                <h2>General Configuration</h2>
+                <div class="section-header">
+                    <div>
+                        <h2>General Configuration</h2>
+                        <p>
+                            Configure the basic interface settings.
+                        </p>
+                    </div>
+                </div>
 
-                <div class="form-group">
-                    <label for="enabled">Enable Interface</label>
+
+                <!-- Enable Interface -->
+                <div class="form-group checkbox-group">
+                    <label for="enabled">
+                        Enable Interface
+                    </label>
 
                     <input
                         type="checkbox"
                         id="enabled"
-                        name="enabled"
-                        checked
-                    >
+                        name="enabled">
                 </div>
 
+
+                <!-- Description -->
                 <div class="form-group">
-                    <label for="description">Description</label>
+                    <label for="description">
+                        Description
+                    </label>
 
                     <input
                         type="text"
                         id="description"
                         name="description"
-                        placeholder="Interface description"
-                    >
+                        placeholder="Interface description">
                 </div>
 
+
+                <!-- Network Port
                 <div class="form-group">
-                    <label for="mac">MAC Address</label>
+                    <label for="networkPort">
+                        Network Port
+                    </label>
+
+                    <input
+                        type="text"
+                        id="networkPort"
+                        value="<%= interfaceItem.nic || 'Not assigned' %>"
+                        readonly>
+                </div> -->
+
+
+                <!-- MAC Address -->
+                <div class="form-group">
+                    <label for="mac">
+                        MAC Address
+                    </label>
 
                     <input
                         type="text"
                         id="mac"
                         name="mac"
-                        placeholder="00:11:22:33:44:55"
-                    >
+                        value="<%= interfaceItem.mac || '' %>"
+                        readonly
+                        placeholder="Not available">
                 </div>
 
+
+                <!-- MTU -->
                 <div class="form-group">
-                    <label for="mtu">MTU</label>
+                    <label for="mtu">
+                        MTU
+                    </label>
 
                     <input
                         type="number"
@@ -84,65 +131,112 @@
                         name="mtu"
                         min="576"
                         max="9000"
+                        step="1"
                         value="1500"
-                    >
+                        placeholder="1500">
+
+                    <small>
+                        Maximum Transmission Unit (bytes).
+                        Default value: 1500.
+                    </small>
                 </div>
 
             </section>
 
 
-            <!-- IPv4 Configuration -->
+
+            <!-- ================================= -->
+            <!-- IPV4 CONFIGURATION                -->
+            <!-- ================================= -->
+
             <section class="settings-section">
 
-                <h2>IPv4 Configuration</h2>
+                <div class="section-header">
+                    <div>
+                        <h2>IPv4 Configuration</h2>
 
+                        <p>
+                            Configure IPv4 addressing for this interface.
+                        </p>
+                    </div>
+                </div>
+
+
+                <!-- IPv4 Type -->
                 <div class="form-group">
                     <label for="ipv4Type">
                         IPv4 Configuration Type
                     </label>
 
-                    <select id="ipv4Type" name="ipv4Type">
-                        <option value="none">None</option>
-                        <option value="static">Static IPv4</option>
-                        <option value="dhcp">DHCP</option>
+                    <select
+                        id="ipv4Type"
+                        name="ipv4Type">
+
+                        <option value="none">
+                            None
+                        </option>
+
+                        <option value="static">
+                            Static IPv4
+                        </option>
+
+                        <option value="dhcp">
+                            DHCP
+                        </option>
+
                     </select>
                 </div>
 
+
                 <div id="ipv4-config-options" hidden>
 
+
+                    <!-- Static IPv4 -->
                     <div id="static-ipv4-fields" hidden>
 
-                        <div class="form-group">
-                            <label for="ipv4Address">IPv4 Address</label>
+                        <div class="form-row">
 
-                            <input
-                                type="text"
-                                id="ipv4Address"
-                                name="ipv4Address"
-                                placeholder="192.168.1.1"
-                            >
-                        </div>
+                            <div class="form-group">
+                                <label for="ipv4Address">
+                                    IPv4 Address
+                                </label>
 
-                        <div class="form-group">
-                            <label for="ipv4Prefix">Prefix Length</label>
+                                <input
+                                    type="text"
+                                    id="ipv4Address"
+                                    name="ipv4Address"
+                                    placeholder="192.168.10.1">
+                            </div>
 
-                            <input
-                                type="number"
-                                id="ipv4Prefix"
-                                name="ipv4Prefix"
-                                min="0"
-                                max="32"
-                                placeholder="24"
-                            >
+
+                            <div class="form-group">
+                                <label for="ipv4Prefix">
+                                    Prefix Length
+                                </label>
+
+                                <input
+                                    type="number"
+                                    id="ipv4Prefix"
+                                    name="ipv4Prefix"
+                                    min="0"
+                                    max="32"
+                                    placeholder="24">
+                            </div>
+
                         </div>
 
                     </div>
 
-                    <div id="dhcp-ipv4-info" hidden>
-                        <p>
-                            IPv4 address will be obtained automatically
-                            using DHCP.
-                        </p>
+
+                    <!-- DHCP Information -->
+                    <div
+                        id="dhcp-ipv4-info"
+                        class="info-box"
+                        hidden>
+
+                        IPv4 configuration will be obtained
+                        automatically using DHCP.
+
                     </div>
 
                 </div>
@@ -150,98 +244,153 @@
             </section>
 
 
-            <!-- IPv6 Configuration -->
+
+            <!-- ================================= -->
+            <!-- IPV6 CONFIGURATION                -->
+            <!-- ================================= -->
+
             <section class="settings-section">
 
-                <h2>IPv6 Configuration</h2>
+                <div class="section-header">
+                    <div>
+                        <h2>IPv6 Configuration</h2>
 
+                        <p>
+                            Configure IPv6 addressing for this interface.
+                        </p>
+                    </div>
+                </div>
+
+
+                <!-- IPv6 Type -->
                 <div class="form-group">
                     <label for="ipv6Type">
                         IPv6 Configuration Type
                     </label>
 
-                    <select id="ipv6Type" name="ipv6Type">
-                        <option value="none">None</option>
-                        <option value="static">Static IPv6</option>
-                        <option value="dhcp">DHCPv6</option>
+                    <select
+                        id="ipv6Type"
+                        name="ipv6Type">
+
+                        <option value="none">
+                            None
+                        </option>
+
+                        <option value="static">
+                            Static IPv6
+                        </option>
+
+                        <option value="dhcp">
+                            DHCPv6
+                        </option>
+
                     </select>
                 </div>
 
+
                 <div id="ipv6-config-options" hidden>
 
+
+                    <!-- Static IPv6 -->
                     <div id="static-ipv6-fields" hidden>
 
-                        <div class="form-group">
-                            <label for="ipv6Address">IPv6 Address</label>
+                        <div class="form-row">
 
-                            <input
-                                type="text"
-                                id="ipv6Address"
-                                name="ipv6Address"
-                                placeholder="2001:db8::1"
-                            >
+                            <div class="form-group">
+                                <label for="ipv6Address">
+                                    IPv6 Address
+                                </label>
+
+                                <input
+                                    type="text"
+                                    id="ipv6Address"
+                                    name="ipv6Address"
+                                    placeholder="2001:db8::1">
+                            </div>
+
+
+                            <div class="form-group">
+                                <label for="ipv6Prefix">
+                                    Prefix Length
+                                </label>
+
+                                <input
+                                    type="number"
+                                    id="ipv6Prefix"
+                                    name="ipv6Prefix"
+                                    min="0"
+                                    max="128"
+                                    placeholder="64">
+                            </div>
+
                         </div>
 
-                        <div class="form-group">
-                            <label for="ipv6Prefix">Prefix Length</label>
+                    </div>
 
-                            <input
-                                type="number"
-                                id="ipv6Prefix"
-                                name="ipv6Prefix"
-                                min="0"
-                                max="128"
-                                placeholder="64"
-                            >
-                        </div>
+
+                    <!-- DHCPv6 Information -->
+                    <div
+                        id="dhcp-ipv6-info"
+                        class="info-box"
+                        hidden>
+
+                        IPv6 configuration will be obtained
+                        automatically using DHCPv6.
 
                     </div>
 
-                    <div id="dhcp-ipv6-info" hidden>
-                        <p>
-                            IPv6 configuration will be obtained automatically
-                            using DHCPv6.
-                        </p>
-                    </div>
+                </div>
 
-                    <div class="form-group">
-                        <label for="acceptRa">
-                            Accept Router Advertisements
-                        </label>
 
-                        <input
-                            type="checkbox"
-                            id="acceptRa"
-                            name="acceptRa"
-                        >
-                    </div>
+                <!-- Accept Router Advertisements -->
+                <div class="form-group checkbox-group">
+
+                    <label for="acceptRa">
+                        Accept Router Advertisements
+                    </label>
+
+                    <input
+                        type="checkbox"
+                        id="acceptRa"
+                        name="acceptRa">
 
                 </div>
 
             </section>
 
 
-            <!-- Actions -->
+
+            <!-- ================================= -->
+            <!-- FORM ACTIONS                      -->
+            <!-- ================================= -->
+
             <div class="form-actions">
 
                 <button
                     type="submit"
                     id="save-apply-button"
-                >
+                    class="primary-button">
+
                     Save &amp; Apply
+
                 </button>
 
             </div>
 
+
+            <!-- Status -->
             <div
                 id="interface-config-status"
-                class="status-message"
+                class="status"
                 role="status"
-            ></div>
+                aria-live="polite">
+            </div>
+
 
         </form>
 
     </main>
+
 
     <script src="/js/interface-config.js"></script>
 

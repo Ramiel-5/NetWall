@@ -1,56 +1,67 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NetWall - ARP Table</title>
+    <title>ARP Table - NetWall</title>
     <link rel="stylesheet" href="/css/style.css">
 </head>
 
 <body>
-
-    <%- include('partials/sidebar') %>
+    <%- include("partials/sidebar", { activePage: "arp" }) %>
 
     <main class="content">
 
-        <div class="page-header">
+        <header class="page-header">
             <div>
+                <div class="breadcrumb">Diagnostics / ARP Table</div>
                 <h1>ARP Table</h1>
-                <p>Network / ARP Table</p>
+                <p>View IPv4 address to MAC address mappings.</p>
             </div>
 
-            <button id="refresh-button" type="button">
+            <button id="refresh-button" type="button" class="primary-button">
                 Refresh
             </button>
-        </div>
+        </header>
 
-        <div id="arp-summary">
-            Dynamic ARP Entries: <span id="arp-count">0</span>
-        </div>
+        <section class="content-section">
 
-        <table>
-            <thead>
-                <tr>
-                    <th>IP Address</th>
-                    <th>MAC Address</th>
-                    <th>Interface</th>
-                    <th>State</th>
-                </tr>
-            </thead>
+            <div class="section-header">
+                <div>
+                    <h2>ARP Entries</h2>
+                    <p>Current neighbor information.</p>
+                </div>
 
-            <tbody id="arp-table-body">
-                <tr>
-                    <td colspan="4">Loading...</td>
-                </tr>
-            </tbody>
-        </table>
+                <div class="summary-badge">
+                    Dynamic Entries: <strong id="arp-count">0</strong>
+                </div>
+            </div>
 
-        <p id="arp-status"></p>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>IP Address</th>
+                            <th>MAC Address</th>
+                            <th>Interface</th>
+                            <th>State</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="arp-table-body">
+                        <tr>
+                            <td colspan="4" class="table-empty">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <p id="arp-status" class="status" role="status" aria-live="polite"></p>
+
+        </section>
 
     </main>
 
     <script src="/js/arp.js"></script>
-
 </body>
 </html>
