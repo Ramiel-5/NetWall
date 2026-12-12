@@ -4,7 +4,6 @@ const fs = require("fs");
 const path = require("path");
 
 const {
-    getInterfaces,
     readAssignments
 } = require("../services/interfaceService");
 
@@ -96,43 +95,36 @@ async function getAssignments() {
 
 async function getDashboardData() {
 
-    const physicalInterfaces = getInterfaces() || {};
+  const physicalInterfaces = os.networkInterfaces() || {};
     const assignments = await getAssignments();
 
     // Logical interfaces
-    const interfaceList = assignments.map(item => {
+   const interfaceList = assignments.map(item => {
+    const physical = typeof item.nic === "string"
+        ? item.nic.trim()
+        : "";
 
-        const physical = typeof item.nic === "string"
-            ? item.nic.trim()
-            : "";
+    const addresses = physical
+        ? physicalInterfaces[physical] || []
+        : [];
 
-        const addresses = physical
-            ? physicalInterfaces[physical] || []
-            : [];
+    return {
+        id: item.id || "",
+        logical: item.name || item.id || "Unknown",
+        physical,
+        status: physical ? getInterfaceStatus(physical) : "unassigned",
+        mac: physical ? getInterfaceMac(physical) : "-",
 
-        return {
-            id: item.id || "",
-            logical: item.name || item.id || "Unknown",
-
-            physical,
-
-            status: physical
-                ? getInterfaceStatus(physical)
-                : "unassigned",
-
-            mac: physical
-                ? getInterfaceMac(physical)
-                : "-",
-
-            addresses: addresses
-                .filter(address => !address.internal)
-                .map(address => ({
-                    address: address.address,
-                    family: address.family,
-                    cidr: address.cidr
-                }))
-        };
-    });
+        addresses: addresses
+            .filter(address => !address.internal)
+            .map(address => ({
+                address: address.address,
+                family: address.family,
+                netmask: address.netmask,
+                cidr: address.cidr
+            }))
+    };
+});
 
     // System resources
     const totalMemory = os.totalmem();
