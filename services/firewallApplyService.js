@@ -1,287 +1,149 @@
+const fs = require("fs/promises");
 const os = require("os");
 const path = require("path");
-const fs = require("fs/promises");
 const { execFile } = require("child_process");
 const { promisify } = require("util");
+const { readAssignments } = require("./interfaceService");
+
+const CONFIG_FILE = path.join(__dirname, "..", "data", "firewall-rules.json");
+
+async function readFirewallConfig() {
+    try {
+        const raw = await fs.readFile(CONFIG_FILE, "utf8");
+        const config = JSON.parse(raw);
+        return { rules: Array.isArray(config.rules) ? config.rules : [] };
+    } catch (error) {
+        if (error.code === "ENOENT") return { rules: [] };
+        throw error;
+    }
+}
 
 const execFileAsync = promisify(execFile);
+const TABLE_FAMILY = "inet";
+const TABLE_NAME = "netwall";
 
-const CONFIG_DIR = path.join(__dirname, "..", "data");
-const CONFIG_FILE = path.join(CONFIG_DIR, "interfaces.json");
-
-// ==========================================
-// Physical Interface Detection
-// ==========================================
-
-// Exclude loopback interfaces
-function isLoopback(name) {
-    const interfaceName = name.toLowerCase();
-
-    return interfaceName === "lo" ||
-        /^lo\d*$/.test(interfaceName) ||
-        interfaceName.includes("loopback");
+function nftQuote(value) {
+    return `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-// Get network interfaces using Node.js
-// Keep this function synchronous for compatibility
-// with existing routes.
-function getInterfaces() {
-    const interfaces = os.networkInterfaces() || {};
-
-    return Object.fromEntries(
-        Object.entries(interfaces).filter(([name]) => {
-            return !isLoopback(name);
-        })
-    );
+function parseNetwork(value) {
+    if (!value) return null;
+    const [address, prefix] = value.split("/");
+    const family = address.includes(":") ? "ip6" : "ip";
+    return { family, address: prefix === undefined ? address : `${address}/${prefix}` };
 }
 
-// Detect physical/network interfaces using Linux ip command
-async function detectPhysicalInterfaces() {
-    try {
-        const { stdout } = await execFileAsync(
-            "ip",
-            ["-j", "address", "show"],
-            { timeout: 10000, maxBuffer: 1024 * 1024 }
-        );
+function buildMatches(rule) {
+    const matches = [];
+    const source = parseNetwork(rule.source);
+    const destination = parseNetwork(rule.destination);
 
-        const interfaces = JSON.parse(stdout);
+    if (source) matches.push(`${source.family} saddr ${source.address}`);
+    if (destination) matches.push(`${destination.family} daddr ${destination.address}`);
 
-        return interfaces
-            .filter(item => !isLoopback(item.ifname))
-            .map(item => ({
-                name: item.ifname,
-                mac: item.address || "",
-                state: item.operstate || "UNKNOWN",
-                mtu: item.mtu || 1500,
-                addresses: (item.addr_info || []).map(address => ({
-                    family: address.family,
-                    address: address.local,
-                    prefix: address.prefixlen,
-                    scope: address.scope
-                }))
-            }));
-
-    } catch (error) {
-        throw new Error(
-            `Unable to detect network interfaces: ${error.message}`
-        );
+    if (rule.protocol === "tcp" || rule.protocol === "udp") {
+        matches.push(`meta l4proto ${rule.protocol}`);
+        if (rule.sourcePort) matches.push(`${rule.protocol} sport ${Number(rule.sourcePort)}`);
+        if (rule.destinationPort) matches.push(`${rule.protocol} dport ${Number(rule.destinationPort)}`);
+    } else if (rule.protocol === "icmp") {
+        matches.push("meta l4proto icmp");
+    } else if (rule.protocol === "icmpv6") {
+        matches.push("meta l4proto ipv6-icmp");
     }
+    return matches;
 }
 
-// ==========================================
-// Default Configuration
-// ==========================================
-
-function createDefaultAssignments() {
-    return {
-        interfaces: [
-            {
-                id: "WAN",
-                name: "WAN",
-                nic: "",
-                enabled: true,
-
-                ipv4Type: "dhcp",
-                ipv4Address: "",
-                ipv4Prefix: "",
-
-                ipv6Type: "none",
-                ipv6Address: "",
-                ipv6Prefix: "",
-
-                mtu: 1500
-            },
-            {
-                id: "LAN",
-                name: "LAN",
-                nic: "",
-                enabled: true,
-
-                ipv4Type: "none",
-                ipv4Address: "",
-                ipv4Prefix: "",
-
-                ipv6Type: "none",
-                ipv6Address: "",
-                ipv6Prefix: "",
-
-                mtu: 1500
-            }
-        ]
-    };
+function buildRuleLine(rule, nic) {
+    const matches = [];
+    if (nic) matches.push(`iifname ${nftQuote(nic)}`);
+    matches.push(...buildMatches(rule));
+    const action = rule.action === "ACCEPT"
+        ? "accept"
+        : rule.action === "DROP"
+            ? "drop"
+            : (rule.protocol === "tcp" ? "reject with tcp reset" : "reject");
+    return `        ${matches.length ? `${matches.join(" ")} ` : ""}${action}`;
 }
 
-// ==========================================
-// Configuration Migration
-// ==========================================
+async function buildRuleset() {
+    const [config, assignments] = await Promise.all([readFirewallConfig(), readAssignments()]);
+    const interfaces = assignments.interfaces || [];
+    const nicById = new Map(
+        interfaces
+            .filter(item => item.nic && item.enabled !== false)
+            .map(item => [String(item.id).toUpperCase(), item.nic])
+    );
 
-// Convert old configuration fields to new structure
-function normalizeInterface(item) {
-    return {
-        ...item,
+    const rules = (config.rules || [])
+        .filter(rule => rule.enabled !== false)
+        .sort((a, b) => (a.position || 0) - (b.position || 0));
 
-        id: item.id,
-        name: item.name || item.id,
-        nic: item.nic || "",
-        enabled: item.enabled !== false,
+    const lines = [
+        `table ${TABLE_FAMILY} ${TABLE_NAME} {`,
+        "    chain input {",
+        "        type filter hook input priority filter; policy accept;",
+        "        ct state invalid drop"
+    ];
 
-        ipv4Type: item.ipv4Type || "none",
+    for (const rule of rules) {
+        const id = String(rule.interface || "").toUpperCase();
+        if (id === "FLOATING") {
+            lines.push(buildRuleLine(rule, null));
+        } else {
+            const nic = nicById.get(id);
+            if (nic) lines.push(buildRuleLine(rule, nic));
+        }
+    }
 
-        ipv4Address:
-            item.ipv4Address ?? item.address ?? "",
+    lines.push("        ct state established,related accept");
+    lines.push("    }");
+    lines.push("    chain forward {");
+    lines.push("        type filter hook forward priority filter; policy accept;");
+    lines.push("        ct state invalid drop");
 
-        ipv4Prefix:
-            item.ipv4Prefix ?? item.prefix ?? "",
+    for (const rule of rules) {
+        const id = String(rule.interface || "").toUpperCase();
+        if (id === "FLOATING") {
+            lines.push(buildRuleLine(rule, null));
+        } else {
+            const nic = nicById.get(id);
+            if (nic) lines.push(buildRuleLine(rule, nic));
+        }
+    }
 
-        ipv6Type: item.ipv6Type || "none",
-        ipv6Address: item.ipv6Address || "",
-        ipv6Prefix: item.ipv6Prefix || "",
-
-        mtu: Number(item.mtu) || 1500
-    };
+    lines.push("        ct state established,related accept");
+    lines.push("    }");
+    lines.push("}");
+    return `${lines.join("\n")}\n`;
 }
 
-// ==========================================
-// Read Configuration
-// ==========================================
-
-async function readRawConfig() {
+async function applyFirewallRules() {
+    const ruleset = await buildRuleset();
+    const tempFile = path.join(os.tmpdir(), `netwall-${process.pid}-${Date.now()}.nft`);
     try {
-        const content = await fs.readFile(
-            CONFIG_FILE,
-            "utf8"
-        );
-
-        const config = JSON.parse(content);
-
-        if (!config || !Array.isArray(config.interfaces)) {
-            throw new Error("Invalid interface configuration");
+        let deleteExisting = false;
+        try {
+            await execFileAsync("nft", ["list", "table", TABLE_FAMILY, TABLE_NAME]);
+            deleteExisting = true;
+        } catch (error) {
+            if (error.code !== 1 && !String(error.stderr || "").includes("No such file")) {
+                // A missing table is expected; other errors should not be hidden.
+                if (error.code === "ENOENT") throw new Error("nft command is not installed");
+            }
         }
 
-        return {
-            physicalInterfaces: Array.isArray(config.physicalInterfaces)
-                ? config.physicalInterfaces
-                : [],
-
-            interfaces: config.interfaces.map(normalizeInterface)
-        };
-
+        const script = `${deleteExisting ? `delete table ${TABLE_FAMILY} ${TABLE_NAME}\n` : ""}${ruleset}`;
+        await fs.writeFile(tempFile, script, { mode: 0o600 });
+        await execFileAsync("nft", ["-c", "-f", tempFile]);
+        await execFileAsync("nft", ["-f", tempFile]);
+        return { success: true, message: "Firewall rules applied successfully" };
     } catch (error) {
-        if (error.code === "ENOENT") {
-            return {
-                physicalInterfaces: [],
-                ...createDefaultAssignments()
-            };
-        }
-
-        throw error;
+        const wrapped = new Error(error.stderr || error.message || "Unable to apply nftables rules");
+        wrapped.code = "FIREWALL_APPLY_FAILED";
+        throw wrapped;
+    } finally {
+        await fs.rm(tempFile, { force: true }).catch(() => {});
     }
 }
 
-async function readAssignments() {
-    const config = await readRawConfig();
-
-    return config;
-}
-
-// ==========================================
-// Save Configuration
-// ==========================================
-
-async function writeConfig(config) {
-    await fs.mkdir(CONFIG_DIR, {
-        recursive: true,
-        mode: 0o700
-    });
-
-    const tempFile = `${CONFIG_FILE}.${process.pid}.tmp`;
-
-    try {
-        await fs.writeFile(
-            tempFile,
-            JSON.stringify(config, null, 4),
-            {
-                encoding: "utf8",
-                mode: 0o600
-            }
-        );
-
-        await fs.rename(tempFile, CONFIG_FILE);
-
-    } catch (error) {
-        await fs.unlink(tempFile).catch(() => {});
-        throw error;
-    }
-}
-
-// Save logical interface assignments.
-// Preserve physical interface information.
-async function saveAssignments(assignments) {
-    if (!Array.isArray(assignments)) {
-        throw new Error("Invalid assignments data");
-    }
-
-    const currentConfig = await readRawConfig();
-
-    const normalizedAssignments = assignments.map(
-        normalizeInterface
-    );
-
-    const config = {
-        physicalInterfaces: currentConfig.physicalInterfaces,
-        interfaces: normalizedAssignments
-    };
-
-    await writeConfig(config);
-
-    return config;
-}
-
-// ==========================================
-// Refresh Physical Interfaces
-// ==========================================
-
-// Detect NICs and update physicalInterfaces.
-// Do not overwrite logical interface settings.
-async function refreshPhysicalInterfaces() {
-    const physicalInterfaces = await detectPhysicalInterfaces();
-
-    const config = await readRawConfig();
-
-    config.physicalInterfaces = physicalInterfaces;
-
-    await writeConfig(config);
-
-    return physicalInterfaces;
-}
-
-// ==========================================
-// Get Configuration
-// ==========================================
-
-async function getInterfaceConfiguration(interfaceId) {
-    const config = await readAssignments();
-
-    const interfaceItem = config.interfaces.find(
-        item => item.id === interfaceId
-    );
-
-    if (!interfaceItem) {
-        throw new Error("Interface not found");
-    }
-
-    return interfaceItem;
-}
-
-module.exports = {
-    getInterfaces,
-    detectPhysicalInterfaces,
-    refreshPhysicalInterfaces,
-
-    createDefaultAssignments,
-
-    readAssignments,
-    saveAssignments,
-
-    getInterfaceConfiguration
-};
+module.exports = { applyFirewallRules, buildRuleset };

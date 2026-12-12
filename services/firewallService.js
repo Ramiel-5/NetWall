@@ -3,195 +3,204 @@ const path = require("path");
 const net = require("net");
 const { randomUUID } = require("crypto");
 const { readAssignments } = require("./interfaceService");
+const { applyFirewallRules } = require("./firewallApplyService");
 
 const DATA_DIR = path.join(__dirname, "..", "data");
 const CONFIG_FILE = path.join(DATA_DIR, "firewall-rules.json");
 const VALID_ACTIONS = ["ACCEPT", "DROP", "REJECT"];
-const VALID_PROTOCOLS = ["tcp", "udp", "icmp", "all"];
+const VALID_PROTOCOLS = ["tcp", "udp", "icmp", "icmpv6", "all"];
+const VALID_STATE_TYPES = ["keep"];
 let transactionQueue = Promise.resolve();
 
 async function readConfig() {
     try {
-        const content = await fs.readFile(CONFIG_FILE, "utf8");
-        const data = JSON.parse(content);
-        if (!data || !Array.isArray(data.rules)) {
-            throw new Error("Invalid firewall configuration: rules must be an array");
+        const raw = await fs.readFile(CONFIG_FILE, "utf8");
+        const config = JSON.parse(raw);
+        if (!config || !Array.isArray(config.rules)) {
+            throw new Error("Invalid firewall-rules.json: expected a rules array");
         }
-        return data;
+        return { rules: config.rules };
     } catch (error) {
         if (error.code === "ENOENT") return { rules: [] };
         throw error;
     }
 }
 
-async function saveConfig(data) {
+async function saveConfig(config) {
     await fs.mkdir(DATA_DIR, { recursive: true });
-    const tempFile = `${CONFIG_FILE}.${process.pid}.${Date.now()}.tmp`;
+    const tempFile = `${CONFIG_FILE}.${process.pid}.${randomUUID()}.tmp`;
     try {
-        await fs.writeFile(tempFile, JSON.stringify(data, null, 4), { encoding: "utf8", mode: 0o600 });
+        await fs.writeFile(tempFile, `${JSON.stringify(config, null, 4)}\n`, { mode: 0o600 });
         await fs.rename(tempFile, CONFIG_FILE);
-    } catch (error) {
-        await fs.unlink(tempFile).catch(() => {});
-        throw error;
+    } finally {
+        await fs.rm(tempFile, { force: true }).catch(() => {});
     }
 }
 
-async function getFirewallRules(interfaceId = null) {
-    const { rules } = await readConfig();
-    const sorted = [...rules].sort((a, b) => a.position - b.position);
-    return interfaceId ? sorted.filter(rule => rule.interface === interfaceId) : sorted;
+function normalizeRule(rule, existing = {}) {
+    const protocol = String(rule.protocol ?? existing.protocol ?? "all").toLowerCase();
+    const stateType = String(rule.stateType ?? existing.stateType ?? "keep").toLowerCase();
+
+    return {
+        id: existing.id || rule.id || randomUUID(),
+        position: Number.isInteger(existing.position) ? existing.position : Number(rule.position) || 0,
+        enabled: rule.enabled === undefined ? (existing.enabled !== false) : rule.enabled !== false,
+        interface: String(rule.interface ?? existing.interface ?? "").trim().toUpperCase(),
+        action: String(rule.action ?? existing.action ?? "ACCEPT").toUpperCase(),
+        protocol,
+        stateType,
+        source: String(rule.source ?? existing.source ?? "").trim(),
+        sourcePort: String(rule.sourcePort ?? existing.sourcePort ?? "").trim(),
+        destination: String(rule.destination ?? existing.destination ?? "").trim(),
+        destinationPort: String(rule.destinationPort ?? existing.destinationPort ?? "").trim(),
+        description: String(rule.description ?? existing.description ?? "").trim()
+    };
 }
 
-function validNetwork(value) {
-    if (value === "" || value === undefined || value === null) return true;
-    if (typeof value !== "string") return false;
+function validAddress(value) {
+    if (!value) return true;
     const parts = value.split("/");
-    if (parts.length > 2 || !net.isIPv4(parts[0])) return false;
+    if (parts.length > 2) return false;
+    const family = net.isIP(parts[0]);
+    if (!family) return false;
     if (parts.length === 1) return true;
-    return /^\d+$/.test(parts[1]) && Number(parts[1]) <= 32;
+    if (!/^\d+$/.test(parts[1])) return false;
+    const prefix = Number(parts[1]);
+    return prefix >= 0 && prefix <= (family === 4 ? 32 : 128);
 }
 
 function validPort(value) {
-    if (value === "" || value === undefined || value === null) return true;
-    if (!/^\d+$/.test(String(value))) return false;
+    if (!value) return true;
+    if (!/^\d+$/.test(value)) return false;
     const port = Number(value);
     return port >= 1 && port <= 65535;
 }
 
 async function validateRule(rule) {
     if (!rule || typeof rule !== "object" || Array.isArray(rule)) {
-        throw new Error("Invalid rule data");
+        throw new Error("Invalid firewall rule");
     }
-
-    const interfaceId = String(rule.interface || "");
-    const action = String(rule.action || "");
-    const protocol = String(rule.protocol || "");
-    const source = rule.source || "";
-    const sourcePort = rule.sourcePort || "";
-    const destination = rule.destination || "";
-    const destinationPort = rule.destinationPort || "";
-    const description = rule.description === undefined ? "" : rule.description;
+    if (!VALID_ACTIONS.includes(rule.action)) throw new Error("Invalid action");
+    if (!VALID_PROTOCOLS.includes(rule.protocol)) throw new Error("Invalid protocol");
+    if (!VALID_STATE_TYPES.includes(rule.stateType)) {
+        throw new Error("Only Keep State is currently supported");
+    }
+    if (!rule.interface) throw new Error("Interface is required");
 
     const assignments = await readAssignments();
-    const assignedInterfaces = assignments.interfaces.filter(item => item.nic);
-    const validInterfaces = assignedInterfaces.map(item => item.id);
+    const assigned = (assignments.interfaces || []).filter(item => item.nic);
+    const validInterfaces = assigned.map(item => String(item.id).toUpperCase());
     validInterfaces.push("FLOATING");
+    if (!validInterfaces.includes(rule.interface)) {
+        throw new Error("Selected interface is not assigned to a network adapter");
+    }
 
-    if (!validInterfaces.includes(interfaceId)) {
-        throw new Error("Select an assigned interface");
+    if (!validAddress(rule.source)) throw new Error("Source must be a valid IPv4/IPv6 address or CIDR");
+    if (!validAddress(rule.destination)) throw new Error("Destination must be a valid IPv4/IPv6 address or CIDR");
+
+    if (rule.sourcePort && !["tcp", "udp"].includes(rule.protocol)) {
+        throw new Error("Source port can only be used with TCP or UDP");
     }
-    if (!VALID_ACTIONS.includes(action)) throw new Error("Invalid action");
-    if (!VALID_PROTOCOLS.includes(protocol)) throw new Error("Invalid protocol");
-    if (!validNetwork(source) || !validNetwork(destination)) {
-        throw new Error("Source and destination must be valid IPv4 addresses or CIDR networks");
+    if (rule.destinationPort && !["tcp", "udp"].includes(rule.protocol)) {
+        throw new Error("Destination port can only be used with TCP or UDP");
     }
-    if (!validPort(sourcePort) || !validPort(destinationPort)) {
+    if (!validPort(rule.sourcePort) || !validPort(rule.destinationPort)) {
         throw new Error("Ports must be between 1 and 65535");
     }
-    if ((sourcePort || destinationPort) && !["tcp", "udp"].includes(protocol)) {
-        throw new Error("Source and destination ports require TCP or UDP");
+    if (rule.protocol === "icmp" && [rule.source, rule.destination].some(v => v && net.isIP(v.split("/")[0]) === 6)) {
+        throw new Error("ICMP rules require IPv4 addresses; use ICMPv6 for IPv6");
     }
-    if (rule.gateway) {
-        throw new Error("Gateway policy routing is not supported yet");
+    if (rule.protocol === "icmpv6" && [rule.source, rule.destination].some(v => v && net.isIP(v.split("/")[0]) === 4)) {
+        throw new Error("ICMPv6 rules require IPv6 addresses");
     }
-    if (typeof description !== "string" || description.length > 200) {
-        throw new Error("Description must be 200 characters or fewer");
-    }
+    if (rule.description.length > 200) throw new Error("Description must be 200 characters or fewer");
 }
 
-function normalizeRule(ruleData, existing = {}) {
-    return {
-        ...existing,
-        interface: ruleData.interface,
-        action: ruleData.action,
-        protocol: ruleData.protocol,
-        source: String(ruleData.source || "").trim(),
-        sourcePort: ruleData.sourcePort === "" ? "" : String(ruleData.sourcePort || ""),
-        destination: String(ruleData.destination || "").trim(),
-        destinationPort: ruleData.destinationPort === "" ? "" : String(ruleData.destinationPort || ""),
-        description: String(ruleData.description || "").trim()
-    };
+function sortRules(rules) {
+    return [...rules].sort((a, b) => (a.position || 0) - (b.position || 0));
 }
 
-async function addFirewallRule(ruleData) {
-    await validateRule(ruleData);
-    const data = await readConfig();
-    const rule = {
-        id: randomUUID(),
-        ...normalizeRule(ruleData),
-        enabled: true,
-        position: data.rules.reduce((max, item) => Math.max(max, Number(item.position) || 0), 0) + 1
-    };
-    data.rules.push(rule);
-    await saveConfig(data);
+async function getFirewallRules(interfaceId = null) {
+    const { rules } = await readConfig();
+    const sorted = sortRules(rules);
+    if (!interfaceId) return sorted;
+    return sorted.filter(rule => rule.interface === String(interfaceId).toUpperCase());
+}
+
+async function addFirewallRule(data) {
+    const rule = normalizeRule(data);
+    await validateRule(rule);
+    const config = await readConfig();
+    rule.position = config.rules.length
+        ? Math.max(...config.rules.map(item => Number(item.position) || 0)) + 1
+        : 1;
+    config.rules.push(rule);
+    await saveConfig(config);
     return rule;
 }
 
-async function updateFirewallRule(id, ruleData) {
-    await validateRule(ruleData);
-    const data = await readConfig();
-    const index = data.rules.findIndex(rule => rule.id === id);
-    if (index === -1) throw new Error("Rule not found");
-    data.rules[index] = normalizeRule(ruleData, data.rules[index]);
-    await saveConfig(data);
-    return data.rules[index];
+async function updateFirewallRule(id, data) {
+    const config = await readConfig();
+    const index = config.rules.findIndex(item => item.id === id);
+    if (index < 0) throw new Error("Firewall rule not found");
+    const updated = normalizeRule(data, config.rules[index]);
+    updated.id = config.rules[index].id;
+    updated.position = config.rules[index].position;
+    await validateRule(updated);
+    config.rules[index] = updated;
+    await saveConfig(config);
+    return updated;
 }
 
 async function deleteFirewallRule(id) {
-    const data = await readConfig();
-    const index = data.rules.findIndex(rule => rule.id === id);
-    if (index === -1) throw new Error("Rule not found");
-    data.rules.splice(index, 1);
-    data.rules.forEach((rule, index) => { rule.position = index + 1; });
-    await saveConfig(data);
+    const config = await readConfig();
+    const before = config.rules.length;
+    config.rules = config.rules.filter(item => item.id !== id);
+    if (config.rules.length === before) throw new Error("Firewall rule not found");
+    config.rules = sortRules(config.rules).map((rule, index) => ({ ...rule, position: index + 1 }));
+    await saveConfig(config);
 }
 
 async function toggleFirewallRule(id) {
-    const data = await readConfig();
-    const rule = data.rules.find(item => item.id === id);
-    if (!rule) throw new Error("Rule not found");
-    rule.enabled = !rule.enabled;
-    await saveConfig(data);
+    const config = await readConfig();
+    const rule = config.rules.find(item => item.id === id);
+    if (!rule) throw new Error("Firewall rule not found");
+    rule.enabled = rule.enabled === false;
+    await saveConfig(config);
     return rule;
 }
 
 async function reorderFirewallRules(ids) {
-    if (!Array.isArray(ids)) throw new Error("Invalid rule order");
-    const data = await readConfig();
-    const rules = data.rules;
-    if (ids.length !== rules.length || new Set(ids).size !== rules.length ||
-        !ids.every(id => rules.some(rule => rule.id === id))) {
+    if (!Array.isArray(ids)) throw new Error("Rule IDs must be an array");
+    const config = await readConfig();
+    if (ids.length !== config.rules.length || new Set(ids).size !== ids.length) {
         throw new Error("Invalid rule order");
     }
-    ids.forEach((id, index) => {
-        const rule = rules.find(item => item.id === id);
-        rule.position = index + 1;
-    });
-    await saveConfig(data);
-    return [...rules].sort((a, b) => a.position - b.position);
+    const byId = new Map(config.rules.map(rule => [rule.id, rule]));
+    if (ids.some(id => !byId.has(id))) throw new Error("Invalid rule order");
+    config.rules = ids.map((id, index) => ({ ...byId.get(id), position: index + 1 }));
+    await saveConfig(config);
+    return sortRules(config.rules);
 }
 
-// Serialize mutations. If applying iptables fails, restore the previous JSON and
-// re-apply the previous configuration so the UI and firewall do not drift apart.
-function runFirewallTransaction(operation) {
-    const current = transactionQueue.then(async () => {
-        const before = await readConfig();
+async function runFirewallTransaction(operation) {
+    const run = async () => {
+        const previous = await readConfig();
         try {
             const result = await operation();
-            const { applyFirewallRules } = require("./firewallApplyService");
             await applyFirewallRules();
             return result;
         } catch (error) {
-            await saveConfig(before);
+            await saveConfig(previous);
             try {
-                const { applyFirewallRules } = require("./firewallApplyService");
                 await applyFirewallRules();
             } catch (rollbackError) {
                 error.message += `; rollback apply also failed: ${rollbackError.message}`;
             }
             throw error;
         }
-    });
+    };
+    const current = transactionQueue.then(run, run);
     transactionQueue = current.catch(() => {});
     return current;
 }
@@ -203,5 +212,6 @@ module.exports = {
     deleteFirewallRule,
     toggleFirewallRule,
     reorderFirewallRules,
-    runFirewallTransaction
+    runFirewallTransaction,
+    readConfig
 };

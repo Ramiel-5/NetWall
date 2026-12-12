@@ -3,115 +3,140 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NetWall - Firewall Rules</title>
+    <title>NetWall - Firewall</title>
     <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-    <%- include('partials/sidebar') %>
+    <%- include('partials/sidebar', { activePage: 'firewall' }) %>
 
     <main class="content firewall-page">
-        <div class="page-header firewall-page-header">
+        <header class="page-header">
             <div>
-                <h1>Firewall Rules</h1>
-                <p>Firewall / Rules</p>
+                <h1>Firewall</h1>
+                <p>Manage filtering rules and tracked connections.</p>
             </div>
-            <div class="firewall-header-actions">
-                <button type="button" class="secondary-button" id="apply-rules-btn">Apply Rules</button>
-                <button type="button" class="primary-button" id="add-rule-btn">Add Rule</button>
+            <button id="apply-rules-btn" type="button">Apply Rules</button>
+        </header>
+
+        <nav class="firewall-tabs" aria-label="Firewall sections">
+            <button type="button" class="firewall-tab active" data-tab="rules">Filter Rules</button>
+            <button type="button" class="firewall-tab" data-tab="states">States</button>
+        </nav>
+
+        <section id="rules-panel" class="firewall-panel active">
+            <div class="firewall-toolbar">
+                <div><strong id="rule-count">0</strong> rules</div>
+                <button id="add-rule-btn" type="button">Add Rule</button>
             </div>
-        </div>
+            <% if (!interfaces || interfaces.length === 0) { %>
+                <p class="notice">No assigned network interfaces were found. Assign a NIC to WAN, LAN or OPT before creating an interface rule. Floating rules remain available.</p>
+            <% } %>
+            <div class="table-responsive">
+                <table class="firewall-table">
+                    <thead>
+                        <tr>
+                            <th>#</th><th>Interface</th><th>Action</th><th>Protocol</th>
+                            <th>Source</th><th>Source Port</th><th>Destination</th>
+                            <th>Destination Port</th><th>State</th><th>Description</th>
+                            <th>Status</th><th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="firewall-rule-body">
+                        <tr><td colspan="12">Loading rules...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
 
-        <div class="firewall-toolbar">
-            <div class="route-summary">Total Rules: <strong id="rule-count">0</strong></div>
-            <span class="firewall-hint">Rules are evaluated from top to bottom within each interface.</span>
-        </div>
+        <section id="states-panel" class="firewall-panel" hidden>
+            <div class="firewall-toolbar state-toolbar">
+                <div><strong id="state-count">0</strong> active states</div>
+                <div class="state-filters">
+                    <input id="state-search" type="search" placeholder="Search IP, port or state">
+                    <select id="state-protocol">
+                        <option value="">All protocols</option>
+                        <option value="tcp">TCP</option>
+                        <option value="udp">UDP</option>
+                        <option value="icmp">ICMP</option>
+                        <option value="icmpv6">ICMPv6</option>
+                    </select>
+                    <button id="refresh-states-btn" type="button">Refresh</button>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="firewall-table">
+                    <thead>
+                        <tr><th>Protocol</th><th>Source</th><th>Source Port</th>
+                            <th>Destination</th><th>Destination Port</th><th>State</th><th>Action</th></tr>
+                    </thead>
+                    <tbody id="firewall-state-body">
+                        <tr><td colspan="7">Open States to load connections.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
 
-        <div class="table-container firewall-table-container">
-            <table class="firewall-table">
-                <thead>
-                    <tr>
-                        <th>#</th><th>Interface</th><th>Action</th><th>Protocol</th>
-                        <th>Source</th><th>Source Port</th><th>Destination</th>
-                        <th>Destination Port</th><th>Description</th><th>Status</th><th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody id="firewall-rule-body">
-                    <tr><td colspan="11">Loading firewall rules...</td></tr>
-                </tbody>
-            </table>
-        </div>
-        <p id="firewall-status" class="firewall-status" role="status" aria-live="polite"></p>
-        <% if (!interfaces || interfaces.length === 0) { %>
-            <div class="firewall-notice">No assigned network interfaces were found. Assign a NIC to WAN, LAN or OPT before creating an interface rule. Floating rules remain available.</div>
-        <% } %>
+        <p id="firewall-status" role="status" aria-live="polite"></p>
     </main>
 
-    <div class="modal" id="rule-modal" aria-hidden="true">
-        <div class="modal-content firewall-modal-content" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div id="rule-modal" class="modal" aria-hidden="true">
+        <div class="modal-content">
             <div class="modal-header">
                 <h2 id="modal-title">Add Firewall Rule</h2>
-                <button type="button" class="modal-close" id="close-modal-btn" aria-label="Close">&times;</button>
+                <button id="close-modal-btn" type="button" aria-label="Close">×</button>
             </div>
-
             <form id="firewall-rule-form">
                 <input type="hidden" id="rule-id">
-                <div class="firewall-form-grid">
-                    <div class="form-group">
-                        <label for="interface">Interface</label>
-                        <select id="interface" required>
-                            <% interfaces.forEach(item => { %>
-                                <option value="<%= item.id %>"><%= item.name %></option>
-                            <% }) %>
-                            <option value="FLOATING">Floating</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="action">Action</label>
-                        <select id="action" required>
-                            <option value="ACCEPT">Pass</option>
-                            <option value="DROP">Block</option>
-                            <option value="REJECT">Reject</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="protocol">Protocol</label>
-                        <select id="protocol" required>
-                            <option value="all">Any</option>
-                            <option value="tcp">TCP</option>
-                            <option value="udp">UDP</option>
-                            <option value="icmp">ICMP</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="source">Source</label>
-                        <input type="text" id="source" placeholder="Any or 192.168.1.0/24" autocomplete="off">
-                    </div>
-                    <div class="form-group">
-                        <label for="source-port">Source Port</label>
-                        <input type="number" id="source-port" min="1" max="65535" placeholder="Any">
-                    </div>
-                    <div class="form-group">
-                        <label for="destination">Destination</label>
-                        <input type="text" id="destination" placeholder="Any or 192.168.1.10" autocomplete="off">
-                    </div>
-                    <div class="form-group">
-                        <label for="destination-port">Destination Port</label>
-                        <input type="number" id="destination-port" min="1" max="65535" placeholder="Any">
-                    </div>
-                    <div class="form-group firewall-description-group">
-                        <label for="description">Description</label>
-                        <input type="text" id="description" maxlength="200" placeholder="Rule description">
-                    </div>
-                </div>
-                
+                <label for="interface">Interface</label>
+                <select id="interface" required>
+                    <% (interfaces || []).forEach(item => { %>
+                        <option value="<%= item.id %>"><%= item.name %> (<%= item.nic %>)</option>
+                    <% }) %>
+                    <option value="FLOATING">Floating</option>
+                </select>
+
+                <label for="action">Action</label>
+                <select id="action" required>
+                    <option value="ACCEPT">Pass</option>
+                    <option value="DROP">Block</option>
+                    <option value="REJECT">Reject</option>
+                </select>
+
+                <label for="protocol">Protocol</label>
+                <select id="protocol" required>
+                    <option value="all">Any</option>
+                    <option value="tcp">TCP</option>
+                    <option value="udp">UDP</option>
+                    <option value="icmp">ICMP (IPv4)</option>
+                    <option value="icmpv6">ICMPv6</option>
+                </select>
+
+                <label for="source">Source IPv4/IPv6 or CIDR</label>
+                <input id="source" type="text" placeholder="Any">
+                <label for="source-port">Source Port</label>
+                <input id="source-port" type="number" min="1" max="65535">
+
+                <label for="destination">Destination IPv4/IPv6 or CIDR</label>
+                <input id="destination" type="text" placeholder="Any">
+                <label for="destination-port">Destination Port</label>
+                <input id="destination-port" type="number" min="1" max="65535">
+
+                <label for="state-type">State Type</label>
+                <select id="state-type">
+                    <option value="keep">Keep State</option>
+                </select>
+
+                <label for="description">Description</label>
+                <input id="description" type="text" maxlength="200">
+
                 <div class="modal-actions">
-                    <button type="submit" class="primary-button" id="save-rule-btn">Save Rule</button>
-                    <button type="button" class="secondary-button" id="cancel-rule-btn">Cancel</button>
+                    <button id="save-rule-btn" type="submit">Save Rule</button>
+                    <button id="cancel-rule-btn" type="button">Cancel</button>
                 </div>
             </form>
         </div>
     </div>
 
-    <script src="/js/firewall.js"></script>
+    <script src="/js/firewall.js" defer></script>
 </body>
 </html>
