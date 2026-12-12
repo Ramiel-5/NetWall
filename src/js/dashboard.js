@@ -254,7 +254,7 @@
 
         try {
             // If dashboard router is mounted at /dashboard:
-            const response = await fetch("/dashboard/data", {
+            const response = await fetch("/data", {
                 method: "GET",
                 cache: "no-store",
                 headers: {
