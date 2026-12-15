@@ -63,7 +63,7 @@ const arpRouter = require("./routes/arp");
 const interfaceConfigRoutes = require("./routes/interfaceConfig");
 const natRouter = require("./routes/nat");
 const authRouter = require("./routes/auth");
-
+const packetCaptureRouter = require("./routes/packetCapture");
 // ==========================================
 // EXPRESS CONFIGURATION
 // ==========================================
@@ -128,7 +128,9 @@ const routers = [
     ["/firewall", firewallRouter],
     ["/interface-config", interfaceConfigRoutes],
     ["/arp", arpRouter],
-    ["/nat", natRouter]
+    ["/nat", natRouter],
+    ["/packet-capture", packetCaptureRouter]
+
 ];
 
 for (const [route, router] of routers) {

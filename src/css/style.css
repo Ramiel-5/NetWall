@@ -1376,3 +1376,171 @@ body.login-page {
         padding: 26px 22px;
     }
 }
+/* =====================================
+   PACKET CAPTURE
+===================================== */
+
+.pcap-card {
+    background: var(--surface, #ffffff);
+    border: 1px solid var(--border, #e5e7eb);
+    border-radius: 10px;
+    padding: 24px;
+    margin-bottom: 24px;
+}
+
+.pcap-card h2 {
+    font-size: 18px;
+    margin: 0 0 22px;
+    color: var(--text, #1f2937);
+}
+
+.pcap-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.pcap-grid .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.pcap-grid label {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text, #1f2937);
+}
+
+.pcap-grid input,
+.pcap-grid select {
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 12px;
+    border: 1px solid var(--border, #d1d5db);
+    border-radius: 6px;
+    background: var(--surface, #ffffff);
+    color: var(--text, #1f2937);
+    box-sizing: border-box;
+}
+
+.pcap-grid input:focus,
+.pcap-grid select:focus {
+    outline: none;
+    border-color: var(--primary, #2563eb);
+}
+
+.pcap-actions {
+    display: flex;
+    gap: 12px;
+    margin-top: 24px;
+}
+
+.pcap-actions button,
+.pcap-download {
+    border: none;
+    border-radius: 6px;
+    padding: 11px 18px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.pcap-actions button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.pcap-actions .btn-primary,
+.pcap-download {
+    background: var(--primary, #2563eb);
+    color: #ffffff;
+}
+
+.pcap-actions .btn-danger {
+    background: #dc2626;
+    color: #ffffff;
+}
+
+.pcap-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 24px;
+    font-weight: 600;
+}
+
+.status-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.status-dot.running {
+    background: #16a34a;
+    box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.12);
+}
+
+.status-dot.stopped {
+    background: #9ca3af;
+}
+
+.pcap-information {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.pcap-information div {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+    background: var(--page-bg, #f9fafb);
+    border: 1px solid var(--border, #e5e7eb);
+    border-radius: 8px;
+}
+
+.pcap-information span {
+    font-size: 13px;
+    color: var(--text-secondary, #6b7280);
+}
+
+.pcap-information strong {
+    font-size: 18px;
+    color: var(--text, #1f2937);
+}
+
+.pcap-message {
+    margin-top: 20px;
+    font-size: 14px;
+}
+
+.pcap-message.success {
+    color: #16a34a;
+}
+
+.pcap-message.error {
+    color: #dc2626;
+}
+
+.pcap-download {
+    display: inline-block;
+    margin-top: 18px;
+}
+
+.pcap-download[hidden] {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .pcap-grid,
+    .pcap-information {
+        grid-template-columns: 1fr;
+    }
+
+    .pcap-actions {
+        flex-direction: column;
+    }
+}
