@@ -1,17 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Outbound NAT - NetWall</title>
-
     <link rel="stylesheet" href="/css/style.css">
 </head>
 
 <body>
-
     <%- include("partials/sidebar", { activePage: "nat" }) %>
 
     <main class="content nat-page">
@@ -24,78 +20,59 @@
             </div>
         </header>
 
-        <!-- OUTBOUND NAT CONFIGURATION -->
         <section class="content-section">
 
             <div class="section-header">
                 <div>
                     <h2>Outbound NAT Configuration</h2>
-                    <p>
-                        Choose how outbound NAT rules are generated.
-                        Changes will take effect after applying.
-                    </p>
+                    <p>Choose how outbound NAT rules are generated.</p>
                 </div>
             </div>
 
             <div class="form-group">
-
-                <label for="nat-mode">
-                    Outbound NAT Mode
-                </label>
-
+                <label for="nat-mode">Outbound NAT Mode</label>
                 <select id="nat-mode">
                     <option value="automatic">Automatic</option>
                     <option value="hybrid">Hybrid</option>
                     <option value="manual">Manual</option>
                     <option value="disabled">Disabled</option>
                 </select>
-
             </div>
 
             <div class="assignment-actions">
+                <button
+                    type="button"
+                    id="save-mode-button"
+                    class="primary-button">
+                    Save Mode
+                </button>
 
                 <button
                     type="button"
                     id="apply-nat-button"
-                    class="primary-button">
-
+                    class="secondary-button">
                     Apply Changes
-
                 </button>
-
             </div>
 
-            <p
-                id="nat-status"
-                class="status"
-                role="status"
-                aria-live="polite">
-            </p>
+            <p id="nat-status" class="status" role="status" aria-live="polite"></p>
 
         </section>
 
-
-        <!-- MANUAL OUTBOUND NAT RULES -->
         <section class="content-section">
 
             <div class="section-header">
                 <div>
                     <h2>Manual Outbound NAT Rules</h2>
-
                     <p>
                         Manual rules are used in Manual mode.
-                        In Hybrid mode, they are added alongside
-                        automatically generated rules.
+                        In Hybrid mode, they are added alongside automatic rules.
                     </p>
                 </div>
             </div>
 
-
-            <!-- RULE TABLE -->
             <div class="table-container">
-
                 <table>
-
                     <thead>
                         <tr>
                             <th>Source Network</th>
@@ -106,80 +83,49 @@
                     </thead>
 
                     <tbody id="nat-rule-rows">
-
                         <tr>
-                            <td colspan="4" class="table-empty">
-                                Loading rules...
-                            </td>
+                            <td colspan="4" class="table-empty">Loading rules...</td>
                         </tr>
-
                     </tbody>
-
                 </table>
-
             </div>
 
+            <form id="nat-rule-form" class="nat-rule-form">
 
-            <!-- ADD / EDIT RULE FORM -->
-            <form
-                id="nat-rule-form"
-                class="nat-rule-form">
-
-                <input
-                    type="hidden"
-                    id="nat-rule-id">
-
+                <input type="hidden" id="nat-rule-id">
 
                 <div class="form-group">
-
-                    <label for="nat-source">
-                        Source Network
-                    </label>
-
+                    <label for="nat-source">Source Network</label>
                     <input
                         type="text"
                         id="nat-source"
                         placeholder="192.168.10.0/24"
                         required>
-
                 </div>
 
-
                 <div class="form-group">
-
-                    <label for="nat-description">
-                        Description
-                    </label>
-
+                    <label for="nat-description">Description</label>
                     <input
                         type="text"
                         id="nat-description"
                         maxlength="200"
                         placeholder="Optional description">
-
                 </div>
 
-
                 <div class="assignment-actions">
-
                     <button
                         type="submit"
                         id="nat-rule-save"
                         class="primary-button">
-
                         Add Rule
-
                     </button>
 
                     <button
                         type="button"
                         id="nat-rule-cancel"
                         class="secondary-button">
-
                         Cancel
-
                     </button>
-
                 </div>
 
             </form>
@@ -188,8 +134,6 @@
 
     </main>
 
-
     <script src="/js/nat.js"></script>
-
 </body>
 </html>

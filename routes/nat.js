@@ -18,19 +18,16 @@ function sendError(res, error) {
     });
 }
 
-// ------------------------------------------
-// NAT PAGE
-// ------------------------------------------
-
-router.get("/", (req, res) => {
-    res.render("nat", {
-        activePage: "nat"
-    });
+router.get("/", async (req, res) => {
+    try {
+        res.render("nat", {
+            activePage: "nat"
+        });
+    } catch (error) {
+        console.error("Unable to load NAT page:", error);
+        res.status(500).send("Unable to load NAT page");
+    }
 });
-
-// ------------------------------------------
-// GET CONFIGURATION
-// ------------------------------------------
 
 router.get("/data", async (req, res) => {
     try {
@@ -45,37 +42,90 @@ router.get("/data", async (req, res) => {
     }
 });
 
-// ------------------------------------------
-// APPLY CONFIGURATION
-// ------------------------------------------
+router.put("/outbound/mode", async (req, res) => {
+    try {
+        const config = await natService.setOutboundMode(
+            req.body.mode
+        );
+
+        res.json({
+            success: true,
+            message: "Outbound NAT mode saved.",
+            config
+        });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.post("/outbound/rules", async (req, res) => {
+    try {
+        const rule = await natService.addOutboundRule(req.body);
+
+        res.status(201).json({
+            success: true,
+            message: "Outbound NAT rule added.",
+            rule
+        });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.put("/outbound/rules/:id", async (req, res) => {
+    try {
+        const rule = await natService.updateOutboundRule(
+            req.params.id,
+            req.body
+        );
+
+        res.json({
+            success: true,
+            message: "Outbound NAT rule updated.",
+            rule
+        });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete("/outbound/rules/:id", async (req, res) => {
+    try {
+        await natService.deleteOutboundRule(req.params.id);
+
+        res.json({
+            success: true,
+            message: "Outbound NAT rule deleted."
+        });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.patch("/outbound/rules/:id/toggle", async (req, res) => {
+    try {
+        const rule = await natService.toggleOutboundRule(
+            req.params.id
+        );
+
+        res.json({
+            success: true,
+            message: "Outbound NAT rule status updated.",
+            rule
+        });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
 
 router.post("/apply", async (req, res) => {
-    let previousConfig;
-
     try {
-        // Read current configuration for rollback.
-        previousConfig = await natService.readNatConfig();
+        const result = await applyOutboundNAT();
 
-        // Validate and save the new configuration.
-        const config = await natService.saveFullNatConfig(req.body);
-
-        try {
-            // Apply the new configuration to nftables.
-            const result = await applyOutboundNAT();
-
-            return res.json({
-                success: true,
-                message: result.message || "Outbound NAT applied successfully.",
-                config
-            });
-
-        } catch (applyError) {
-            // Restore previous configuration if applying fails.
-            await natService.saveNatConfig(previousConfig);
-
-            throw applyError;
-        }
-
+        res.json({
+            success: true,
+            message: result.message
+        });
     } catch (error) {
         sendError(res, error);
     }
