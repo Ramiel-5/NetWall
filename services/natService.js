@@ -37,13 +37,11 @@ async function readNatConfig() {
             throw new Error("Invalid nat.json configuration");
         }
 
-        const mode = VALID_MODES.includes(config.outbound.mode)
-            ? config.outbound.mode
-            : "automatic";
-
         return {
             outbound: {
-                mode,
+                mode: VALID_MODES.includes(config.outbound.mode)
+                    ? config.outbound.mode
+                    : "automatic",
                 rules: config.outbound.rules
             }
         };
@@ -82,19 +80,6 @@ async function saveNatConfig(config) {
     return current;
 }
 
-function normalizeRule(data, existing = {}) {
-    return {
-        id: existing.id || randomUUID(),
-        enabled: data.enabled === undefined
-            ? existing.enabled !== false
-            : data.enabled !== false,
-        source: String(data.source ?? existing.source ?? "").trim(),
-        description: String(
-            data.description ?? existing.description ?? ""
-        ).trim()
-    };
-}
-
 function validIPv4Network(value) {
     if (typeof value !== "string" || !value) {
         return false;
@@ -119,30 +104,88 @@ function validIPv4Network(value) {
     return prefix >= 0 && prefix <= 32;
 }
 
+function normalizeRule(data, existing = {}) {
+    return {
+        id: existing.id || data.id || randomUUID(),
+        enabled: data.enabled === undefined
+            ? existing.enabled !== false
+            : data.enabled !== false,
+        source: String(data.source ?? existing.source ?? "").trim(),
+        description: String(
+            data.description ?? existing.description ?? ""
+        ).trim()
+    };
+}
+
 function validateRule(rule) {
     if (!validIPv4Network(rule.source)) {
-        throw new Error("Source must be a valid IPv4 address or CIDR.");
+        throw new Error(
+            "Source must be a valid IPv4 address or CIDR."
+        );
     }
 
     if (rule.description.length > 200) {
-        throw new Error("Description must be 200 characters or fewer.");
+        throw new Error(
+            "Description must be 200 characters or fewer."
+        );
     }
+}
+
+function validateNatConfig(config) {
+    if (!config || !config.outbound) {
+        throw new Error("Invalid NAT configuration.");
+    }
+
+    if (!VALID_MODES.includes(config.outbound.mode)) {
+        throw new Error("Invalid Outbound NAT mode.");
+    }
+
+    if (!Array.isArray(config.outbound.rules)) {
+        throw new Error("Outbound NAT rules must be an array.");
+    }
+
+    const ids = new Set();
+
+    config.outbound.rules = config.outbound.rules.map(data => {
+        const rule = normalizeRule(data);
+
+        validateRule(rule);
+
+        if (ids.has(rule.id)) {
+            throw new Error("Duplicate Outbound NAT rule ID.");
+        }
+
+        ids.add(rule.id);
+
+        return rule;
+    });
+
+    return config;
 }
 
 async function getNatConfig() {
     return readNatConfig();
 }
 
+async function saveFullNatConfig(data) {
+    const config = validateNatConfig({
+        outbound: {
+            mode: String(data?.outbound?.mode || "").toLowerCase(),
+            rules: data?.outbound?.rules
+        }
+    });
+
+    await saveNatConfig(config);
+
+    return config;
+}
+
 async function setOutboundMode(mode) {
-    mode = String(mode || "").toLowerCase();
-
-    if (!VALID_MODES.includes(mode)) {
-        throw new Error("Invalid Outbound NAT mode.");
-    }
-
     const config = await readNatConfig();
 
-    config.outbound.mode = mode;
+    config.outbound.mode = String(mode || "").toLowerCase();
+
+    validateNatConfig(config);
 
     await saveNatConfig(config);
 
@@ -220,10 +263,13 @@ async function toggleOutboundRule(id) {
 
 module.exports = {
     getNatConfig,
+    readNatConfig,
+    saveNatConfig,
+    saveFullNatConfig,
+    validateNatConfig,
     setOutboundMode,
     addOutboundRule,
     updateOutboundRule,
     deleteOutboundRule,
-    toggleOutboundRule,
-    readNatConfig
+    toggleOutboundRule
 };
