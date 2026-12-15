@@ -30,7 +30,7 @@ const firewallRouter = require("./routes/firewall");
 const arpRouter = require("./routes/arp");
 const interfaceConfigRoutes = require("./routes/interfaceConfig");
 const natRouter = require("./routes/nat");
-
+const loginRouter =require("./routes/login");
 // Configuration
 app.set("view engine", "ejs");
 app.set("views", "./views");
@@ -47,7 +47,8 @@ const routers = [
     ["/firewall", firewallRouter],
     ["/interface-config", interfaceConfigRoutes],
     ["/arp", arpRouter],
-    ["/nat", natRouter]
+    ["/nat", natRouter],
+    ["/login",loginRouter]
 ];
 
 for (const [route, handler] of routers) {
