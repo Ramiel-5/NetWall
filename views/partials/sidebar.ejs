@@ -1,67 +1,61 @@
-<%
-    const currentPage = typeof activePage !== "undefined" ? activePage : "";
-    const isAssignmentPage = currentPage === "assignments" || currentPage === "interfaces";
-%>
+<% const currentPage=typeof activePage !=="undefined" ? activePage : "" ; const
+    isAssignmentPage=currentPage==="assignments" || currentPage==="interfaces" ; %>
 
-<aside class="sidebar">
-    <a href="/" class="sidebar-brand">
-        <div class="brand-icon">N</div>
-        <div class="brand-info">
-            <h2>NETWALL</h2>
-            <span>Firewall Management</span>
-        </div>
-    </a>
-
-    <nav class="sidebar-nav">
-
-        <div class="sidebar-section">Status</div>
-
-        <a href="/" class="sidebar-link <%= currentPage === 'dashboard' ? 'active' : '' %>">
-            <span class="nav-icon">◈</span>
-            <span>Dashboard</span>
+    <aside class="sidebar">
+        <a href="/" class="sidebar-brand">
+            <div class="brand-icon">N</div>
+            <div class="brand-info">
+                <h2>NETWALL</h2>
+                <span>Firewall Management</span>
+            </div>
         </a>
 
-        <div class="sidebar-section">Interfaces</div>
+        <nav class="sidebar-nav">
 
-        <a
-            id="assignment-link"
-            href="/interfaces"
-            class="sidebar-link <%= isAssignmentPage ? 'active' : '' %>">
-            <span class="nav-icon">▦</span>
-            <span>Assignments</span>
-        </a>
+            <div class="sidebar-section">Status</div>
 
-        <div id="logical-interface-list"></div>
+            <a href="/" class="sidebar-link <%= currentPage === 'dashboard' ? 'active' : '' %>">
+                <span class="nav-icon">◈</span>
+                <span>Dashboard</span>
+            </a>
 
-        <div class="sidebar-section">Firewall</div>
+            <div class="sidebar-section">Interfaces</div>
 
-        <a href="/firewall"
-           class="sidebar-link <%= currentPage === 'firewall' ? 'active' : '' %>">
-            <span class="nav-icon">⬡</span>
-            <span>Rules</span>
-        </a>
+            <a id="assignment-link" href="/interfaces" class="sidebar-link <%= isAssignmentPage ? 'active' : '' %>">
+                <span class="nav-icon">▦</span>
+                <span>Assignments</span>
+            </a>
 
-        <a href="/nat"
-           class="sidebar-link <%= currentPage === 'nat' ? 'active' : '' %>">
-            <span class="nav-icon">⇄</span>
-            <span>NAT</span>
-        </a>
+            <div id="logical-interface-list"></div>
 
-        <div class="sidebar-section">Diagnostics</div>
+            <div class="sidebar-section">Firewall</div>
 
-        <a href="/routes"
-           class="sidebar-link <%= currentPage === 'routes' ? 'active' : '' %>">
-            <span class="nav-icon">⇢</span>
-            <span>Routing Table</span>
-        </a>
+            <a href="/firewall" class="sidebar-link <%= currentPage === 'firewall' ? 'active' : '' %>">
+                <span class="nav-icon">⬡</span>
+                <span>Rules</span>
+            </a>
 
-        <a href="/arp"
-           class="sidebar-link <%= currentPage === 'arp' ? 'active' : '' %>">
-            <span class="nav-icon">⌘</span>
-            <span>ARP Table</span>
-        </a>
+            <a href="/nat" class="sidebar-link <%= currentPage === 'nat' ? 'active' : '' %>">
+                <span class="nav-icon">⇄</span>
+                <span>NAT</span>
+            </a>
 
-        <!-- <a href="/logs"
+            <div class="sidebar-section">Diagnostics</div>
+
+            <a href="/routes" class="sidebar-link <%= currentPage === 'routes' ? 'active' : '' %>">
+                <span class="nav-icon">⇢</span>
+                <span>Routing Table</span>
+            </a>
+
+            <a href="/arp" class="sidebar-link <%= currentPage === 'arp' ? 'active' : '' %>">
+                <span class="nav-icon">⌘</span>
+                <span>ARP Table</span>
+            </a>
+            <a href="/packet-capture" class="<%= activePage === 'packet-capture' ? 'active' : '' %>">
+                <span>Packet Capture</span>
+            </a>
+
+            <!-- <a href="/logs"
            class="sidebar-link <%= currentPage === 'logs' ? 'active' : '' %>">
             <span class="nav-icon">≡</span>
             <span>System Logs</span>
@@ -73,15 +67,16 @@
             <span>Diagnostics</span>
         </a> -->
 
-    </nav>
-<form action="/logout" method="POST">
-    <button type="submit" class="logout-button">
-        Logout
-    </button>
-</form>
-    <div class="sidebar-footer">
-        <span class="sidebar-version">NetWall v1.0.0 Alpha</span>
-    </div>
-</aside>
+        </nav>
 
-<script src="/js/sidebar.js" defer></script>
+        <div class="sidebar-footer">
+            <form action="/logout" method="POST">
+                <button type="submit" class="logout-button">
+                    Logout
+                </button>
+            </form>
+            <span class="sidebar-version">NetWall v1.0.0 Alpha</span>
+        </div>
+    </aside>
+
+    <script src="/js/sidebar.js" defer></script>
