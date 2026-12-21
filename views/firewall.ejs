@@ -19,27 +19,43 @@
 
     <main class="content firewall-page">
 
+        <!-- PAGE HEADER -->
         <header class="page-header">
+
             <div>
                 <div class="breadcrumb">Firewall / Rules</div>
+
                 <h1>Firewall Rules</h1>
-                <p>Manage traffic filtering rules for your network interfaces.</p>
+
+                <p>
+                    Manage traffic filtering rules for your network interfaces.
+                </p>
             </div>
 
             <div class="firewall-header-actions">
-                <button id="refresh-button" class="secondary-button" type="button">
+
+                <button
+                    id="refresh-button"
+                    class="secondary-button"
+                    type="button">
                     Refresh
                 </button>
 
-                <button id="apply-button" class="primary-button" type="button">
+                <button
+                    id="apply-button"
+                    class="primary-button"
+                    type="button">
                     Apply Changes
                 </button>
+
             </div>
+
         </header>
 
-        <!-- Interface tabs -->
+        <!-- FIREWALL SECTION -->
         <section class="firewall-section">
 
+            <!-- INTERFACE TABS -->
             <div class="firewall-tabs" id="firewall-tabs">
 
                 <button
@@ -50,19 +66,26 @@
                 </button>
 
                 <% interfaces.forEach(item => { %>
+
                     <button
                         type="button"
                         class="firewall-tab"
                         data-tab="<%= item.name %>">
                         <%= item.name %>
                     </button>
+
                 <% }) %>
 
             </div>
 
+            <!-- TOOLBAR -->
             <div class="firewall-toolbar">
+
                 <div>
-                    <h2 id="active-tab-title">Floating Rules</h2>
+                    <h2 id="active-tab-title">
+                        Floating Rules
+                    </h2>
+
                     <p id="active-tab-description">
                         Rules that can match traffic on multiple interfaces.
                     </p>
@@ -74,9 +97,10 @@
                     class="primary-button">
                     + Add Rule
                 </button>
+
             </div>
 
-            <!-- Rules table -->
+            <!-- RULES TABLE -->
             <div class="table-container firewall-table-container">
 
                 <table class="firewall-table">
@@ -97,11 +121,13 @@
                     </thead>
 
                     <tbody id="firewall-rules-body">
+
                         <tr>
                             <td colspan="10" class="table-empty">
                                 Loading firewall rules...
                             </td>
                         </tr>
+
                     </tbody>
 
                 </table>
@@ -110,6 +136,7 @@
 
         </section>
 
+        <!-- STATUS -->
         <p
             id="firewall-status"
             class="status"
@@ -120,10 +147,16 @@
 
     </main>
 
-    <!-- Rule editor modal -->
+    <!-- ==========================================
+         RULE EDITOR MODAL
+    =========================================== -->
+
     <div class="firewall-modal hidden" id="rule-modal">
 
-        <div class="firewall-modal-backdrop" data-close-modal></div>
+        <div
+            class="firewall-modal-backdrop"
+            data-close-modal>
+        </div>
 
         <div
             class="firewall-modal-content"
@@ -131,10 +164,17 @@
             aria-modal="true"
             aria-labelledby="rule-modal-title">
 
+            <!-- MODAL HEADER -->
             <div class="firewall-modal-header">
+
                 <div>
-                    <h2 id="rule-modal-title">Add Firewall Rule</h2>
-                    <p>Configure traffic filtering conditions.</p>
+                    <h2 id="rule-modal-title">
+                        Add Firewall Rule
+                    </h2>
+
+                    <p>
+                        Configure traffic filtering conditions.
+                    </p>
                 </div>
 
                 <button
@@ -144,34 +184,45 @@
                     aria-label="Close">
                     &times;
                 </button>
+
             </div>
 
+            <!-- RULE FORM -->
             <form id="rule-form">
 
                 <input type="hidden" id="rule-id">
 
+                <!-- GENERAL -->
                 <div class="firewall-form-grid">
 
                     <label class="form-field">
+
                         <span>Action</span>
+
                         <select id="rule-action" required>
                             <option value="pass">Pass</option>
                             <option value="block">Block</option>
                             <option value="reject">Reject</option>
                         </select>
+
                     </label>
 
                     <label class="form-field">
+
                         <span>Address Family</span>
+
                         <select id="rule-family">
                             <option value="any">IPv4 + IPv6</option>
                             <option value="ipv4">IPv4</option>
                             <option value="ipv6">IPv6</option>
                         </select>
+
                     </label>
 
                     <label class="form-field">
+
                         <span>Protocol</span>
+
                         <select id="rule-protocol">
                             <option value="any">Any</option>
                             <option value="tcp">TCP</option>
@@ -180,169 +231,256 @@
                             <option value="icmp">ICMP</option>
                             <option value="icmpv6">ICMPv6</option>
                         </select>
+
                     </label>
 
                     <label class="form-field">
+
                         <span>Description</span>
+
                         <input
                             type="text"
                             id="rule-description"
                             maxlength="120"
                             placeholder="Rule description">
+
                     </label>
 
                 </div>
 
-                <!-- Floating options -->
-                <div id="floating-options" class="firewall-form-section hidden">
+                <!-- FLOATING OPTIONS -->
+                <div
+                    id="floating-options"
+                    class="firewall-form-section hidden">
 
                     <h3>Floating Rule Options</h3>
 
                     <label class="form-field">
+
                         <span>Direction</span>
+
                         <select id="rule-direction">
                             <option value="in">In</option>
                             <option value="out">Out</option>
                             <option value="any">Any</option>
                         </select>
-                    </label>
 
-                    <label class="form-checkbox">
-                        <input type="checkbox" id="rule-quick">
-                        <span>Quick</span>
                     </label>
 
                     <div class="form-field">
+
                         <span>Interfaces</span>
-                        <div id="floating-interface-list" class="interface-checkbox-list">
+
+                        <div
+                            id="floating-interface-list"
+                            class="interface-checkbox-list">
+
                             <% interfaces.forEach(item => { %>
+
                                 <label>
+
                                     <input
                                         type="checkbox"
                                         name="floating-interface"
                                         value="<%= item.name %>">
-                                    <span><%= item.name %></span>
+
+                                    <span>
+                                        <%= item.name %>
+                                    </span>
+
                                 </label>
+
                             <% }) %>
+
                         </div>
+
                     </div>
 
                 </div>
 
-                <!-- Source -->
+                <!-- SOURCE -->
                 <div class="firewall-form-section">
+
                     <h3>Source</h3>
 
                     <div class="firewall-form-grid">
 
                         <label class="form-field">
+
                             <span>Type</span>
+
                             <select id="source-type">
                                 <option value="any">Any</option>
                                 <option value="host">Single Host</option>
                                 <option value="network">Network</option>
                                 <option value="range">Address Range</option>
                             </select>
+
                         </label>
 
-                        <label class="form-field" id="source-address-field">
+                        <label
+                            class="form-field"
+                            id="source-address-field">
+
                             <span>Address / Network</span>
+
                             <input
                                 type="text"
                                 id="source-address"
                                 placeholder="192.168.1.10 or 192.168.1.0/24">
+
                         </label>
 
-                        <label class="form-field hidden" id="source-start-field">
+                        <label
+                            class="form-field hidden"
+                            id="source-start-field">
+
                             <span>Start Address</span>
-                            <input type="text" id="source-start">
+
+                            <input
+                                type="text"
+                                id="source-start">
+
                         </label>
 
-                        <label class="form-field hidden" id="source-end-field">
+                        <label
+                            class="form-field hidden"
+                            id="source-end-field">
+
                             <span>End Address</span>
-                            <input type="text" id="source-end">
+
+                            <input
+                                type="text"
+                                id="source-end">
+
                         </label>
 
                         <label class="form-field">
+
                             <span>Source Port</span>
+
                             <input
                                 type="number"
                                 id="source-port"
                                 min="1"
                                 max="65535"
                                 placeholder="Any">
+
                         </label>
 
                     </div>
+
                 </div>
 
-                <!-- Destination -->
+                <!-- DESTINATION -->
                 <div class="firewall-form-section">
+
                     <h3>Destination</h3>
 
                     <div class="firewall-form-grid">
 
                         <label class="form-field">
+
                             <span>Type</span>
+
                             <select id="destination-type">
                                 <option value="any">Any</option>
                                 <option value="host">Single Host</option>
                                 <option value="network">Network</option>
                                 <option value="range">Address Range</option>
                             </select>
+
                         </label>
 
-                        <label class="form-field" id="destination-address-field">
+                        <label
+                            class="form-field"
+                            id="destination-address-field">
+
                             <span>Address / Network</span>
+
                             <input
                                 type="text"
                                 id="destination-address"
                                 placeholder="192.168.1.10 or 192.168.1.0/24">
+
                         </label>
 
-                        <label class="form-field hidden" id="destination-start-field">
+                        <label
+                            class="form-field hidden"
+                            id="destination-start-field">
+
                             <span>Start Address</span>
-                            <input type="text" id="destination-start">
+
+                            <input
+                                type="text"
+                                id="destination-start">
+
                         </label>
 
-                        <label class="form-field hidden" id="destination-end-field">
+                        <label
+                            class="form-field hidden"
+                            id="destination-end-field">
+
                             <span>End Address</span>
-                            <input type="text" id="destination-end">
+
+                            <input
+                                type="text"
+                                id="destination-end">
+
                         </label>
 
                         <label class="form-field">
+
                             <span>Destination Port</span>
+
                             <input
                                 type="number"
                                 id="destination-port"
                                 min="1"
                                 max="65535"
                                 placeholder="Any">
+
                         </label>
 
                     </div>
+
                 </div>
 
-                <!-- Advanced -->
+                <!-- OPTIONS -->
                 <div class="firewall-form-section">
+
                     <h3>Options</h3>
 
                     <div class="firewall-form-grid">
 
                         <label class="form-checkbox">
-                            <input type="checkbox" id="rule-enabled" checked>
+
+                            <input
+                                type="checkbox"
+                                id="rule-enabled"
+                                checked>
+
                             <span>Enable Rule</span>
+
                         </label>
 
                         <label class="form-checkbox">
-                            <input type="checkbox" id="rule-log">
+
+                            <input
+                                type="checkbox"
+                                id="rule-log">
+
                             <span>Log Packets</span>
+
                         </label>
 
                     </div>
+
                 </div>
 
+                <!-- MODAL FOOTER -->
                 <div class="firewall-modal-footer">
+
                     <button
                         type="button"
                         class="secondary-button"
@@ -355,11 +493,13 @@
                         class="primary-button">
                         Save Rule
                     </button>
+
                 </div>
 
             </form>
 
         </div>
+
     </div>
 
     <script src="/js/firewall.js" defer></script>

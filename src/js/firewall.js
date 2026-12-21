@@ -57,6 +57,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let refreshTimer = null;
     let saving = false;
+    let applying = false;
 
 
     // ==================================================
@@ -73,6 +74,7 @@ document.addEventListener("DOMContentLoaded", () => {
         })[char]);
     }
 
+
     function generateId() {
         if (window.crypto?.randomUUID) {
             return window.crypto.randomUUID();
@@ -81,10 +83,12 @@ document.addEventListener("DOMContentLoaded", () => {
         return `rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     }
 
+
     function setStatus(message, type = "") {
         status.textContent = message;
         status.className = `status ${type}`;
     }
+
 
     function currentRules() {
         if (activeTab === "floating") {
@@ -94,6 +98,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return firewallData.rules[activeTab] || [];
     }
 
+
     function setCurrentRules(rules) {
         if (activeTab === "floating") {
             firewallData.floating = rules;
@@ -101,6 +106,7 @@ document.addEventListener("DOMContentLoaded", () => {
             firewallData.rules[activeTab] = rules;
         }
     }
+
 
     function formatBytes(bytes) {
         const value = Number(bytes || 0);
@@ -112,9 +118,11 @@ document.addEventListener("DOMContentLoaded", () => {
         return `${(value / 1024 ** 3).toFixed(2)} GB`;
     }
 
+
     function formatNumber(value) {
         return Number(value || 0).toLocaleString();
     }
+
 
     function actionLabel(action) {
         return ({
@@ -123,6 +131,7 @@ document.addEventListener("DOMContentLoaded", () => {
             reject: "Reject"
         })[action] || action;
     }
+
 
     function addressLabel(address) {
         if (!address || address.type === "any") {
@@ -175,7 +184,11 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     async function loadFirewallData() {
-        if (saving || !modal.classList.contains("hidden")) {
+        if (
+            saving ||
+            applying ||
+            !modal.classList.contains("hidden")
+        ) {
             return;
         }
 
@@ -192,7 +205,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 firewallData.floating = [];
             }
 
-            if (!firewallData.rules || typeof firewallData.rules !== "object") {
+            if (
+                !firewallData.rules ||
+                typeof firewallData.rules !== "object" ||
+                Array.isArray(firewallData.rules)
+            ) {
                 firewallData.rules = {};
             }
 
@@ -224,18 +241,25 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     async function saveCurrentRules() {
-        if (saving) return false;
+        if (saving || applying) {
+            return false;
+        }
+
+        // Capture the current tab and rules before sending.
+        const tab = activeTab;
+        const rules = [...currentRules()];
 
         saving = true;
         addButton.disabled = true;
+        refreshButton.disabled = true;
 
         try {
             const result = await request(
-                `/firewall/api/${encodeURIComponent(activeTab)}`,
+                `/firewall/api/${encodeURIComponent(tab)}`,
                 {
                     method: "PUT",
                     body: JSON.stringify({
-                        rules: currentRules()
+                        rules
                     })
                 }
             );
@@ -244,7 +268,12 @@ document.addEventListener("DOMContentLoaded", () => {
                 throw new Error("Server returned invalid rules.");
             }
 
-            setCurrentRules(result.rules);
+            // Update the correct tab.
+            if (tab === "floating") {
+                firewallData.floating = result.rules;
+            } else {
+                firewallData.rules[tab] = result.rules;
+            }
 
             renderRules();
 
@@ -265,6 +294,7 @@ document.addEventListener("DOMContentLoaded", () => {
         } finally {
             saving = false;
             addButton.disabled = false;
+            refreshButton.disabled = false;
         }
     }
 
@@ -274,11 +304,18 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     async function applyFirewallRules() {
+        if (saving || applying) {
+            return;
+        }
+
         if (!confirm("Apply the current firewall rules to nftables?")) {
             return;
         }
 
+        applying = true;
         applyButton.disabled = true;
+        addButton.disabled = true;
+        refreshButton.disabled = true;
 
         setStatus("Applying firewall rules...");
 
@@ -301,7 +338,10 @@ document.addEventListener("DOMContentLoaded", () => {
             setStatus(error.message, "error");
 
         } finally {
+            applying = false;
             applyButton.disabled = false;
+            addButton.disabled = false;
+            refreshButton.disabled = false;
         }
     }
 
@@ -325,7 +365,13 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+
     function switchTab(tab) {
+        // Prevent switching while saving or applying.
+        if (saving || applying) {
+            return;
+        }
+
         activeTab = tab;
 
         tabs.querySelectorAll(".firewall-tab").forEach(button => {
@@ -525,7 +571,9 @@ document.addEventListener("DOMContentLoaded", () => {
             document.getElementById(`${prefix}-type`).value;
 
         if (type === "any") {
-            return { type: "any" };
+            return {
+                type: "any"
+            };
         }
 
         if (type === "range") {
@@ -541,6 +589,7 @@ document.addEventListener("DOMContentLoaded", () => {
             address: document.getElementById(`${prefix}-address`).value.trim()
         };
     }
+
 
     function setAddressInput(prefix, value = {}) {
         const type = value.type || "any";
@@ -558,6 +607,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         updateAddressFields(prefix);
     }
+
 
     function updateAddressFields(prefix) {
         const type =
@@ -591,7 +641,11 @@ document.addEventListener("DOMContentLoaded", () => {
         const protocol =
             document.getElementById("rule-protocol").value;
 
-        const enabled = ["tcp", "udp", "tcp-udp"].includes(protocol);
+        const enabled = [
+            "tcp",
+            "udp",
+            "tcp-udp"
+        ].includes(protocol);
 
         const sourcePort =
             document.getElementById("source-port");
@@ -614,7 +668,9 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     function openModal(rule = null) {
-        if (saving) return;
+        if (saving || applying) {
+            return;
+        }
 
         form.reset();
 
@@ -673,6 +729,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         document.getElementById("rule-action").focus();
     }
+
 
     function closeModal() {
         modal.classList.add("hidden");
@@ -787,7 +844,9 @@ document.addEventListener("DOMContentLoaded", () => {
     form.addEventListener("submit", async event => {
         event.preventDefault();
 
-        if (saving) return;
+        if (saving || applying) {
+            return;
+        }
 
         const rule = buildRule();
 
@@ -828,7 +887,9 @@ document.addEventListener("DOMContentLoaded", () => {
     tableBody.addEventListener("click", async event => {
         const button = event.target.closest("button[data-action]");
 
-        if (!button || saving || button.disabled) return;
+        if (!button || saving || applying || button.disabled) {
+            return;
+        }
 
         const id = button.dataset.id;
 
@@ -836,9 +897,12 @@ document.addEventListener("DOMContentLoaded", () => {
             item => item.id === id
         );
 
-        if (!rule) return;
+        if (!rule) {
+            return;
+        }
 
         switch (button.dataset.action) {
+
             case "edit":
                 openModal(rule);
                 break;
@@ -883,10 +947,13 @@ document.addEventListener("DOMContentLoaded", () => {
     tabs.addEventListener("click", event => {
         const button = event.target.closest(".firewall-tab");
 
-        if (!button) return;
+        if (!button) {
+            return;
+        }
 
         switchTab(button.dataset.tab);
     });
+
 
     addButton.addEventListener("click", event => {
         event.preventDefault();
@@ -894,34 +961,41 @@ document.addEventListener("DOMContentLoaded", () => {
         openModal();
     });
 
+
     applyButton.addEventListener(
         "click",
         applyFirewallRules
     );
+
 
     refreshButton.addEventListener(
         "click",
         loadFirewallData
     );
 
+
     modal.querySelectorAll("[data-close-modal]").forEach(button => {
         button.addEventListener("click", closeModal);
     });
+
 
     document.getElementById("source-type")
         .addEventListener("change", () => {
             updateAddressFields("source");
         });
 
+
     document.getElementById("destination-type")
         .addEventListener("change", () => {
             updateAddressFields("destination");
         });
 
+
     document.getElementById("rule-protocol")
         .addEventListener("change", () => {
             updateProtocolFields();
         });
+
 
     document.addEventListener("keydown", event => {
         if (
@@ -944,6 +1018,7 @@ document.addEventListener("DOMContentLoaded", () => {
     refreshTimer = setInterval(() => {
         loadFirewallData();
     }, 5000);
+
 
     window.addEventListener("beforeunload", () => {
         if (refreshTimer) {

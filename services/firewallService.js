@@ -1,4 +1,3 @@
-
 const fs = require("fs/promises");
 const path = require("path");
 const net = require("net");
@@ -66,6 +65,52 @@ function defaultRulesData() {
     };
 }
 
+// ==================================================
+// REMOVE LEGACY PROPERTIES
+// ==================================================
+
+function removeLegacyProperties(rule) {
+    if (!rule || typeof rule !== "object" || Array.isArray(rule)) {
+        return rule;
+    }
+
+    const {
+        quick,
+        ...cleanRule
+    } = rule;
+
+    return cleanRule;
+}
+
+function cleanRulesData(data) {
+    const floating = Array.isArray(data.floating)
+        ? data.floating.map(removeLegacyProperties)
+        : [];
+
+    const interfaces = {};
+
+    if (
+        data.interfaces &&
+        typeof data.interfaces === "object" &&
+        !Array.isArray(data.interfaces)
+    ) {
+        for (const [name, rules] of Object.entries(data.interfaces)) {
+            interfaces[name] = Array.isArray(rules)
+                ? rules.map(removeLegacyProperties)
+                : [];
+        }
+    }
+
+    return {
+        floating,
+        interfaces
+    };
+}
+
+// ==================================================
+// WRITE JSON
+// ==================================================
+
 async function writeRulesData(data) {
     await fs.mkdir(DATA_DIR, { recursive: true });
 
@@ -75,7 +120,7 @@ async function writeRulesData(data) {
     try {
         await fs.writeFile(
             tempPath,
-            `${JSON.stringify(data, null, 4)}\n`,
+            `${JSON.stringify(cleanRulesData(data), null, 4)}\n`,
             {
                 encoding: "utf8",
                 mode: 0o600
@@ -88,6 +133,10 @@ async function writeRulesData(data) {
         throw error;
     }
 }
+
+// ==================================================
+// ENSURE DATA FILE
+// ==================================================
 
 async function ensureDataFile() {
     await fs.mkdir(DATA_DIR, { recursive: true });
@@ -113,18 +162,7 @@ async function readRulesData() {
     const content = await fs.readFile(RULES_FILE, "utf8");
     const data = JSON.parse(content);
 
-    return {
-        floating: Array.isArray(data.floating)
-            ? data.floating
-            : [],
-
-        interfaces:
-            data.interfaces &&
-            typeof data.interfaces === "object" &&
-            !Array.isArray(data.interfaces)
-                ? data.interfaces
-                : {}
-    };
+    return cleanRulesData(data);
 }
 
 function queueWrite(operation) {
@@ -218,7 +256,6 @@ function ipToBigInt(address) {
 
     let ip = address.toLowerCase();
 
-    // Convert embedded IPv4 into two IPv6 groups.
     if (ip.includes(".")) {
         const lastColon = ip.lastIndexOf(":");
         const ipv4 = ip.slice(lastColon + 1);
@@ -531,7 +568,6 @@ function normalizeRule(input = {}, options = {}) {
 
         rule.direction = direction;
         rule.interfaces = selected;
-        rule.quick = input.quick === true;
     } else {
         rule.interface = options.interfaceName;
     }
@@ -817,12 +853,10 @@ function buildRuleset(data, interfaceNames) {
         `add chain ${NFT_FAMILY} ${NFT_TABLE} ${NFT_CHAIN} { type filter hook forward priority filter; policy accept; }`
     ];
 
-    // Floating rules first.
     for (const rule of data.floating) {
         lines.push(...buildFloatingRules(rule));
     }
 
-    // Physical interface rules.
     for (const name of interfaceNames) {
         const rules = data.interfaces[name] || [];
 
@@ -894,7 +928,6 @@ async function applyNftRules() {
             mode: 0o600
         });
 
-        // Validate syntax before applying.
         await execFileAsync(
             "nft",
             ["-c", "-f", TEMP_FILE],
@@ -904,7 +937,6 @@ async function applyNftRules() {
             }
         );
 
-        // Apply only after validation succeeds.
         await execFileAsync(
             "nft",
             ["-f", TEMP_FILE],
