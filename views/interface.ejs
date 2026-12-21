@@ -283,7 +283,78 @@
                         </div>
                     </div>
                 </section>
+<!-- DNS CONFIGURATION -->
+<section class="config-container">
+    <div class="config-header">DNS Configuration</div>
 
+    <div class="config-row">
+        <label class="config-label">DNS Servers</label>
+
+        <div class="config-field">
+            <div id="dns-list">
+
+                <% 
+                    const dnsAddresses = 
+                        config.dns && Array.isArray(config.dns.addresses)
+                            ? config.dns.addresses
+                            : [];
+                %>
+
+                <% if (dnsAddresses.length > 0) { %>
+
+                    <% dnsAddresses.forEach((address, index) => { %>
+                        <div class="dns-row">
+                            <input
+                                type="text"
+                                name="dnsAddresses"
+                                class="dns-address"
+                                value="<%= address %>"
+                                placeholder="1.1.1.1 or 2606:4700:4700::1111">
+
+                            <button
+                                type="button"
+                                class="dns-remove-button"
+                                data-remove-dns>
+                                Remove
+                            </button>
+                        </div>
+                    <% }) %>
+
+                <% } else { %>
+
+                    <div class="dns-row">
+                        <input
+                            type="text"
+                            name="dnsAddresses"
+                            class="dns-address"
+                            placeholder="1.1.1.1 or 2606:4700:4700::1111">
+
+                        <button
+                            type="button"
+                            class="dns-remove-button"
+                            data-remove-dns>
+                            Remove
+                        </button>
+                    </div>
+
+                <% } %>
+
+            </div>
+
+            <button
+                type="button"
+                id="add-dns-button"
+                class="config-back-button">
+                + Add DNS Server
+            </button>
+
+            <small>
+                Enter IPv4 or IPv6 DNS addresses. Leave empty to disable
+                DNS configuration on this interface.
+            </small>
+        </div>
+    </div>
+</section>
                 <!-- ACTIONS -->
                 <div class="config-actions">
                     <button

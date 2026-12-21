@@ -21,6 +21,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const statusElement = document.getElementById("interface-config-status");
 
+    const dnsList = document.getElementById("dns-list");
+    const addDnsButton = document.getElementById("add-dns-button");
+
     // ==========================================
     // FORM FIELDS
     // ==========================================
@@ -144,6 +147,93 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ==========================================
+    // DNS MANAGEMENT
+    // ==========================================
+
+    function createDnsRow(address = "") {
+        const row = document.createElement("div");
+        row.className = "dns-row";
+
+        const input = document.createElement("input");
+        input.type = "text";
+        input.name = "dnsAddresses";
+        input.className = "dns-address";
+        input.placeholder = "1.1.1.1 or 2606:4700:4700::1111";
+        input.value = address;
+
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.className = "dns-remove-button";
+        removeButton.dataset.removeDns = "";
+        removeButton.textContent = "Remove";
+
+        row.appendChild(input);
+        row.appendChild(removeButton);
+
+        return row;
+    }
+
+    function populateDns(addresses = []) {
+        if (!dnsList) return;
+
+        dnsList.replaceChildren();
+
+        const validAddresses = Array.isArray(addresses)
+            ? addresses
+            : [];
+
+        if (validAddresses.length === 0) {
+            dnsList.appendChild(createDnsRow());
+            return;
+        }
+
+        validAddresses.forEach(address => {
+            dnsList.appendChild(createDnsRow(address));
+        });
+    }
+
+    function getDnsAddresses() {
+        if (!dnsList) return [];
+
+        return Array.from(
+            dnsList.querySelectorAll(".dns-address")
+        )
+            .map(input => input.value.trim())
+            .filter(Boolean);
+    }
+
+    addDnsButton?.addEventListener("click", () => {
+        if (!dnsList) return;
+
+        dnsList.appendChild(createDnsRow());
+
+        isDirty = true;
+
+        const inputs = dnsList.querySelectorAll(".dns-address");
+        inputs[inputs.length - 1]?.focus();
+    });
+
+    dnsList?.addEventListener("click", event => {
+        const removeButton = event.target.closest("[data-remove-dns]");
+
+        if (!removeButton) return;
+
+        const rows = dnsList.querySelectorAll(".dns-row");
+
+        if (rows.length <= 1) {
+            const input = rows[0]?.querySelector(".dns-address");
+
+            if (input) {
+                input.value = "";
+            }
+        } else {
+            removeButton.closest(".dns-row")?.remove();
+        }
+
+        isDirty = true;
+    });
+
+    // ==========================================
     // POPULATE FORM
     // ==========================================
 
@@ -164,6 +254,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const ipv4 = config.ipv4 || {};
         const ipv6 = config.ipv6 || {};
+        const dns = config.dns || {};
 
         setValue(fields.enabled, config.enabled);
         setValue(fields.description, config.description);
@@ -180,6 +271,9 @@ document.addEventListener("DOMContentLoaded", () => {
         setValue(fields.ipv6Prefix, ipv6.prefix ?? 64);
         setValue(fields.ipv6Gateway, ipv6.gateway);
         setValue(fields.acceptRa, ipv6.acceptRa);
+
+        // Populate DNS
+        populateDns(dns.addresses || []);
 
         currentInterface = name;
         form.dataset.interfaceName = name;
@@ -311,6 +405,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 prefix: Number(fields.ipv6Prefix?.value || 64),
                 gateway: fields.ipv6Gateway?.value.trim() || "",
                 acceptRa: fields.acceptRa?.checked ?? false
+            },
+
+            // DNS configuration
+            dns: {
+                addresses: getDnsAddresses()
             }
         };
     }

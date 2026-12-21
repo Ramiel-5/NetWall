@@ -1,341 +1,864 @@
-(() => {
-    const $ = id => document.getElementById(id);
-    const tableBody = $("firewall-rule-body");
-    const ruleCount = $("rule-count");
-    const stateCount = $("state-count");
-    const statusText = $("firewall-status");
-    const modal = $("rule-modal");
-    const form = $("firewall-rule-form");
-    const addButton = $("add-rule-btn");
-    const applyButton = $("apply-rules-btn");
-    const closeButton = $("close-modal-btn");
-    const cancelButton = $("cancel-rule-btn");
-    const modalTitle = $("modal-title");
-    const saveButton = $("save-rule-btn");
-    const stateBody = $("firewall-state-body");
-    let firewallRules = [];
-    let firewallStates = [];
-    let busy = false;
-    let stateTimer = null;
+document.addEventListener("DOMContentLoaded", () => {
 
-    async function apiRequest(url, options = {}) {
-        const response = await fetch(url, options);
-        const responseText = await response.text();
-        let data;
-        try { data = responseText ? JSON.parse(responseText) : {}; }
-        catch { throw new Error(`Server returned an invalid response (${response.status})`); }
-        if (!response.ok || data.success !== true) {
-            throw new Error(data.error || `Request failed (${response.status})`);
+    // ==================================================
+    // DOM ELEMENTS
+    // ==================================================
+
+    const elements = {
+        tabs: document.getElementById("firewall-tabs"),
+        tableBody: document.getElementById("firewall-rules-body"),
+        modal: document.getElementById("rule-modal"),
+        form: document.getElementById("rule-form"),
+
+        addButton: document.getElementById("add-rule-button"),
+        applyButton: document.getElementById("apply-button"),
+        refreshButton: document.getElementById("refresh-button"),
+
+        status: document.getElementById("firewall-status"),
+        title: document.getElementById("active-tab-title"),
+        description: document.getElementById("active-tab-description"),
+
+        floatingOptions: document.getElementById("floating-options")
+    };
+
+    const requiredElements = [
+        "tabs",
+        "tableBody",
+        "modal",
+        "form",
+        "addButton",
+        "applyButton",
+        "refreshButton",
+        "status",
+        "title",
+        "description",
+        "floatingOptions"
+    ];
+
+    for (const key of requiredElements) {
+        if (!elements[key]) {
+            console.error(`[NetWall] Missing DOM element: ${key}`);
+            return;
         }
-        return data;
     }
 
-    function setStatus(message, isError = false) {
-        statusText.textContent = message || "";
-        statusText.classList.toggle("error", isError);
+    const {
+        tabs,
+        tableBody,
+        modal,
+        form,
+        addButton,
+        applyButton,
+        refreshButton,
+        status,
+        title,
+        description,
+        floatingOptions
+    } = elements;
+
+
+    // ==================================================
+    // STATE
+    // ==================================================
+
+    let activeTab = "floating";
+
+    let firewallData = {
+        interfaces: [],
+        floating: [],
+        rules: {}
+    };
+
+    let refreshTimer = null;
+    let saving = false;
+
+
+    // ==================================================
+    // HELPERS
+    // ==================================================
+
+    function escapeHtml(value) {
+        return String(value ?? "").replace(/[&<>"']/g, char => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        })[char]);
     }
 
-    function setBusy(value) {
-        busy = value;
-        [addButton, applyButton, saveButton].forEach(button => {
-            if (button) button.disabled = value;
+    function generateId() {
+        if (window.crypto && typeof window.crypto.randomUUID === "function") {
+            return window.crypto.randomUUID();
+        }
+
+        return "rule-" +
+            Date.now().toString(36) +
+            "-" +
+            Math.random().toString(36).slice(2, 12);
+    }
+
+    function setStatus(message, type = "") {
+        status.textContent = message;
+        status.className = `status ${type}`;
+    }
+
+    function currentRules() {
+        if (activeTab === "floating") {
+            return firewallData.floating;
+        }
+
+        return firewallData.rules[activeTab] || [];
+    }
+
+    function formatBytes(bytes) {
+        const value = Number(bytes || 0);
+
+        if (value < 1024) return `${value} B`;
+        if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KB`;
+        if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MB`;
+
+        return `${(value / 1024 ** 3).toFixed(2)} GB`;
+    }
+
+    function formatNumber(value) {
+        return Number(value || 0).toLocaleString();
+    }
+
+    function actionLabel(action) {
+        return ({
+            pass: "Pass",
+            block: "Block",
+            reject: "Reject"
+        })[action] || action;
+    }
+
+    function addressLabel(address) {
+        if (!address || address.type === "any") {
+            return "Any";
+        }
+
+        if (address.type === "range") {
+            return `${address.start} - ${address.end}`;
+        }
+
+        return address.address || "Any";
+    }
+
+
+    // ==================================================
+    // API
+    // ==================================================
+
+    async function request(url, options = {}) {
+        const response = await fetch(url, {
+            ...options,
+            headers: {
+                "Content-Type": "application/json",
+                ...(options.headers || {})
+            }
         });
-    }
 
-    function addCell(row, value) {
-        const cell = row.insertCell();
-        cell.textContent = value == null || value === "" ? "Any" : String(value);
-        return cell;
-    }
+        let result;
 
-    function actionButton(label, className, handler, disabled = false) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = `rule-action-button ${className || ""}`.trim();
-        button.textContent = label;
-        button.disabled = disabled || busy;
-        button.addEventListener("click", handler);
-        return button;
-    }
-
-    async function loadFirewallRules() {
         try {
-            const data = await apiRequest("/firewall/data");
-            firewallRules = Array.isArray(data.rules) ? data.rules : [];
-            firewallRules.sort((a, b) => (a.position || 0) - (b.position || 0));
-            renderFirewallRules();
-        } catch (error) {
-            tableBody.replaceChildren();
-            addCell(tableBody.insertRow(), error.message).colSpan = 12;
-            ruleCount.textContent = "0";
-            setStatus(error.message, true);
+            result = await response.json();
+        } catch {
+            throw new Error("Invalid server response.");
         }
+
+        if (!response.ok || result.success === false) {
+            throw new Error(
+                result.message || `Request failed (${response.status}).`
+            );
+        }
+
+        return result;
     }
 
-    function renderFirewallRules() {
-        tableBody.replaceChildren();
-        ruleCount.textContent = String(firewallRules.length);
-        if (!firewallRules.length) {
-            addCell(tableBody.insertRow(), "No firewall rules configured.").colSpan = 12;
+
+    // ==================================================
+    // LOAD FIREWALL DATA
+    // ==================================================
+
+    async function loadFirewallData() {
+        if (saving || !modal.classList.contains("hidden")) {
             return;
         }
 
-        firewallRules.forEach((rule, index) => {
-            const row = tableBody.insertRow();
-            if (!rule.enabled) row.classList.add("disabled-rule");
-            addCell(row, index + 1);
-            addCell(row, rule.interface);
-            addCell(row, ({ ACCEPT: "PASS", DROP: "BLOCK", REJECT: "REJECT" })[rule.action] || rule.action);
-            addCell(row, String(rule.protocol || "all").toUpperCase());
-            addCell(row, rule.source);
-            addCell(row, rule.sourcePort);
-            addCell(row, rule.destination);
-            addCell(row, rule.destinationPort);
-            addCell(row, rule.stateType === "keep" ? "Keep State" : "—");
-            addCell(row, rule.description || "-");
+        try {
+            const result = await request("/firewall/api");
 
-            const statusCell = row.insertCell();
-            const badge = document.createElement("span");
-            badge.className = `rule-status ${rule.enabled ? "enabled" : "disabled"}`;
-            badge.textContent = rule.enabled ? "Enabled" : "Disabled";
-            statusCell.appendChild(badge);
+            if (!result.data) {
+                throw new Error("Firewall data is missing.");
+            }
 
-            const actionsCell = row.insertCell();
-            const actions = document.createElement("div");
-            actions.className = "rule-actions";
-            actions.append(
-                actionButton("↑", "", () => moveRule(index, -1), index === 0),
-                actionButton("↓", "", () => moveRule(index, 1), index === firewallRules.length - 1),
-                actionButton("Edit", "", () => openEditModal(rule)),
-                actionButton(rule.enabled ? "Disable" : "Enable", "", () => toggleRule(rule.id)),
-                actionButton("Delete", "danger", () => deleteRule(rule.id))
+            firewallData = result.data;
+
+            if (!Array.isArray(firewallData.floating)) {
+                firewallData.floating = [];
+            }
+
+            if (!firewallData.rules || typeof firewallData.rules !== "object") {
+                firewallData.rules = {};
+            }
+
+            renderRules();
+
+            setStatus("Firewall configuration loaded.", "success");
+
+        } catch (error) {
+            console.error("[NetWall] Load failed:", error);
+
+            setStatus(error.message, "error");
+
+            tableBody.innerHTML = `
+                <tr>
+                    <td colspan="10" class="table-empty">
+                        Unable to load firewall rules.
+                    </td>
+                </tr>
+            `;
+        }
+    }
+
+
+    // ==================================================
+    // SAVE RULES
+    // ==================================================
+
+    async function saveCurrentRules() {
+        if (saving) return false;
+
+        saving = true;
+
+        addButton.disabled = true;
+
+        try {
+            const result = await request(
+                `/firewall/api/${encodeURIComponent(activeTab)}`,
+                {
+                    method: "PUT",
+                    body: JSON.stringify({
+                        rules: currentRules()
+                    })
+                }
             );
-            actionsCell.appendChild(actions);
+
+            if (!Array.isArray(result.rules)) {
+                throw new Error("Server returned invalid rules.");
+            }
+
+            if (activeTab === "floating") {
+                firewallData.floating = result.rules;
+            } else {
+                firewallData.rules[activeTab] = result.rules;
+            }
+
+            renderRules();
+
+            setStatus(
+                "Rules saved. Click Apply Changes to activate them.",
+                "success"
+            );
+
+            return true;
+
+        } catch (error) {
+            console.error("[NetWall] Save failed:", error);
+
+            setStatus(error.message, "error");
+
+            return false;
+
+        } finally {
+            saving = false;
+            addButton.disabled = false;
+        }
+    }
+
+
+    // ==================================================
+    // APPLY FIREWALL
+    // ==================================================
+
+    async function applyFirewallRules() {
+        if (!confirm("Apply the current firewall rules to nftables?")) {
+            return;
+        }
+
+        applyButton.disabled = true;
+
+        setStatus("Applying firewall rules...");
+
+        try {
+            const result = await request("/firewall/api/apply", {
+                method: "POST",
+                body: JSON.stringify({})
+            });
+
+            setStatus(
+                result.message || "Firewall rules applied successfully.",
+                "success"
+            );
+
+            await loadFirewallData();
+
+        } catch (error) {
+            console.error("[NetWall] Apply failed:", error);
+
+            setStatus(error.message, "error");
+
+        } finally {
+            applyButton.disabled = false;
+        }
+    }
+
+
+    // ==================================================
+    // TABS
+    // ==================================================
+
+    function updateTabTitle() {
+        if (activeTab === "floating") {
+            title.textContent = "Floating Rules";
+
+            description.textContent =
+                "Rules that can match traffic on multiple interfaces.";
+
+        } else {
+            title.textContent = `${activeTab} Rules`;
+
+            description.textContent =
+                `Inbound firewall rules for ${activeTab}.`;
+        }
+    }
+
+    function switchTab(tab) {
+        activeTab = tab;
+
+        tabs.querySelectorAll(".firewall-tab").forEach(button => {
+            button.classList.toggle(
+                "active",
+                button.dataset.tab === tab
+            );
         });
+
+        updateTabTitle();
+        renderRules();
     }
 
-    function openAddModal() {
-        form.reset();
-        $("rule-id").value = "";
-        $("state-type").value = "keep";
-        modalTitle.textContent = "Add Firewall Rule";
-        modal.classList.add("active");
-        modal.setAttribute("aria-hidden", "false");
-        $("interface").focus();
+
+    // ==================================================
+    // RENDER RULES
+    // ==================================================
+
+    function renderRules() {
+        const rules = currentRules();
+
+        if (!rules.length) {
+            tableBody.innerHTML = `
+                <tr>
+                    <td colspan="10" class="table-empty">
+                        No firewall rules configured.
+                    </td>
+                </tr>
+            `;
+
+            return;
+        }
+
+        tableBody.innerHTML = rules.map(rule => `
+            <tr class="${rule.enabled === false ? "rule-disabled" : ""}">
+
+                <td>
+                    <span class="rule-action rule-${escapeHtml(rule.action)}">
+                        ${escapeHtml(actionLabel(rule.action))}
+                    </span>
+                </td>
+
+                <td>
+                    ${escapeHtml((rule.protocol || "any").toUpperCase())}
+                </td>
+
+                <td>
+                    ${escapeHtml(addressLabel(rule.source))}
+                </td>
+
+                <td>
+                    ${escapeHtml(rule.sourcePort || "Any")}
+                </td>
+
+                <td>
+                    ${escapeHtml(addressLabel(rule.destination))}
+                </td>
+
+                <td>
+                    ${escapeHtml(rule.destinationPort || "Any")}
+                </td>
+
+                <td>${formatNumber(rule.packets)}</td>
+
+                <td>${formatBytes(rule.bytes)}</td>
+
+                <td class="rule-description">
+                    ${escapeHtml(rule.description || "-")}
+
+                    ${rule.log
+                        ? '<span class="rule-log-badge">LOG</span>'
+                        : ""}
+
+                    ${rule.enabled === false
+                        ? '<span class="rule-disabled-badge">DISABLED</span>'
+                        : ""}
+                </td>
+
+                <td>
+                    <div class="rule-actions">
+
+                        <button
+                            type="button"
+                            class="rule-edit-button"
+                            data-action="edit"
+                            data-id="${escapeHtml(rule.id)}">
+                            Edit
+                        </button>
+
+                        <button
+                            type="button"
+                            class="rule-delete-button"
+                            data-action="delete"
+                            data-id="${escapeHtml(rule.id)}">
+                            Delete
+                        </button>
+
+                    </div>
+                </td>
+
+            </tr>
+        `).join("");
     }
 
-    function openEditModal(rule) {
+
+    // ==================================================
+    // ADDRESS INPUTS
+    // ==================================================
+
+    function getAddressInput(prefix) {
+        const type = document.getElementById(`${prefix}-type`).value;
+
+        if (type === "any") {
+            return { type: "any" };
+        }
+
+        if (type === "range") {
+            return {
+                type,
+                start: document.getElementById(`${prefix}-start`).value.trim(),
+                end: document.getElementById(`${prefix}-end`).value.trim()
+            };
+        }
+
+        return {
+            type,
+            address: document.getElementById(`${prefix}-address`).value.trim()
+        };
+    }
+
+    function setAddressInput(prefix, value = {}) {
+        const type = value.type || "any";
+
+        document.getElementById(`${prefix}-type`).value = type;
+
+        document.getElementById(`${prefix}-address`).value =
+            value.address || "";
+
+        document.getElementById(`${prefix}-start`).value =
+            value.start || "";
+
+        document.getElementById(`${prefix}-end`).value =
+            value.end || "";
+
+        updateAddressFields(prefix);
+    }
+
+    function updateAddressFields(prefix) {
+        const type = document.getElementById(`${prefix}-type`).value;
+
+        const addressField =
+            document.getElementById(`${prefix}-address-field`);
+
+        const startField =
+            document.getElementById(`${prefix}-start-field`);
+
+        const endField =
+            document.getElementById(`${prefix}-end-field`);
+
+        addressField.classList.toggle(
+            "hidden",
+            type === "any" || type === "range"
+        );
+
+        startField.classList.toggle("hidden", type !== "range");
+        endField.classList.toggle("hidden", type !== "range");
+    }
+
+
+    // ==================================================
+    // PROTOCOL INPUTS
+    // ==================================================
+
+    function updateProtocolFields() {
+        const protocol =
+            document.getElementById("rule-protocol").value;
+
+        const enabled = ["tcp", "udp", "tcp-udp"].includes(protocol);
+
+        const sourcePort = document.getElementById("source-port");
+        const destinationPort =
+            document.getElementById("destination-port");
+
+        sourcePort.disabled = !enabled;
+        destinationPort.disabled = !enabled;
+
+        if (!enabled) {
+            sourcePort.value = "";
+            destinationPort.value = "";
+        }
+    }
+
+
+    // ==================================================
+    // MODAL
+    // ==================================================
+
+    function openModal(rule = null) {
+        if (saving) return;
+
         form.reset();
-        $("rule-id").value = rule.id;
-        $("interface").value = rule.interface;
-        $("action").value = rule.action;
-        $("protocol").value = rule.protocol || "all";
-        $("source").value = rule.source || "";
-        $("source-port").value = rule.sourcePort || "";
-        $("destination").value = rule.destination || "";
-        $("destination-port").value = rule.destinationPort || "";
-        $("state-type").value = rule.stateType || "keep";
-        $("description").value = rule.description || "";
-        modalTitle.textContent = "Edit Firewall Rule";
-        modal.classList.add("active");
-        modal.setAttribute("aria-hidden", "false");
+
+        document.getElementById("rule-id").value =
+            rule?.id || "";
+
+        document.getElementById("rule-action").value =
+            rule?.action || "pass";
+
+        document.getElementById("rule-family").value =
+            rule?.family || "any";
+
+        document.getElementById("rule-protocol").value =
+            rule?.protocol || "any";
+
+        document.getElementById("rule-description").value =
+            rule?.description || "";
+
+        document.getElementById("rule-enabled").checked =
+            rule ? rule.enabled !== false : true;
+
+        document.getElementById("rule-log").checked =
+            rule?.log === true;
+
+        document.getElementById("rule-modal-title").textContent =
+            rule ? "Edit Firewall Rule" : "Add Firewall Rule";
+
+        floatingOptions.classList.toggle(
+            "hidden",
+            activeTab !== "floating"
+        );
+
+        document.getElementById("rule-direction").value =
+            rule?.direction || "in";
+
+        document.getElementById("rule-quick").checked =
+            rule?.quick === true;
+
+        document.querySelectorAll(
+            'input[name="floating-interface"]'
+        ).forEach(input => {
+            input.checked =
+                (rule?.interfaces || []).includes(input.value);
+        });
+
+        setAddressInput("source", rule?.source);
+        setAddressInput("destination", rule?.destination);
+
+        document.getElementById("source-port").value =
+            rule?.sourcePort || "";
+
+        document.getElementById("destination-port").value =
+            rule?.destinationPort || "";
+
+        updateProtocolFields();
+
+        modal.classList.remove("hidden");
+
+        document.getElementById("rule-action").focus();
     }
 
     function closeModal() {
-        modal.classList.remove("active");
-        modal.setAttribute("aria-hidden", "true");
-        form.reset();
+        modal.classList.add("hidden");
     }
 
-    async function saveRule(event) {
-        event.preventDefault();
-        if (busy) return;
-        const id = $("rule-id").value;
+
+    // ==================================================
+    // BUILD RULE
+    // ==================================================
+
+    function buildRule() {
+        const id = document.getElementById("rule-id").value;
+
         const rule = {
-            interface: $("interface").value,
-            action: $("action").value,
-            protocol: $("protocol").value,
-            stateType: $("state-type").value,
-            source: $("source").value.trim(),
-            sourcePort: $("source-port").value,
-            destination: $("destination").value.trim(),
-            destinationPort: $("destination-port").value,
-            description: $("description").value.trim()
+            id: id || generateId(),
+
+            enabled:
+                document.getElementById("rule-enabled").checked,
+
+            action:
+                document.getElementById("rule-action").value,
+
+            family:
+                document.getElementById("rule-family").value,
+
+            protocol:
+                document.getElementById("rule-protocol").value,
+
+            source:
+                getAddressInput("source"),
+
+            sourcePort:
+                document.getElementById("source-port").value.trim(),
+
+            destination:
+                getAddressInput("destination"),
+
+            destinationPort:
+                document.getElementById("destination-port").value.trim(),
+
+            log:
+                document.getElementById("rule-log").checked,
+
+            description:
+                document.getElementById("rule-description").value.trim()
         };
 
-        setBusy(true);
-        try {
-            const result = await apiRequest(id ? `/firewall/${encodeURIComponent(id)}` : "/firewall", {
-                method: id ? "PUT" : "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(rule)
-            });
-            closeModal();
-            await loadFirewallRules();
-            setStatus(result.message);
-        } catch (error) {
-            setStatus(error.message, true);
-            alert(error.message);
-        } finally {
-            setBusy(false);
-            renderFirewallRules();
+        if (activeTab === "floating") {
+            rule.direction =
+                document.getElementById("rule-direction").value;
+
+            rule.quick =
+                document.getElementById("rule-quick").checked;
+
+            rule.interfaces = Array.from(
+                document.querySelectorAll(
+                    'input[name="floating-interface"]:checked'
+                )
+            ).map(input => input.value);
         }
+
+        return rule;
     }
 
-    async function deleteRule(id) {
-        if (busy || !confirm("Delete this firewall rule?")) return;
-        setBusy(true);
-        try {
-            const result = await apiRequest(`/firewall/${encodeURIComponent(id)}`, { method: "DELETE" });
-            await loadFirewallRules();
-            setStatus(result.message);
-        } catch (error) {
-            setStatus(error.message, true);
-            alert(error.message);
-        } finally {
-            setBusy(false);
-            renderFirewallRules();
+
+    // ==================================================
+    // VALIDATE RULE
+    // ==================================================
+
+    function validateRule(rule) {
+        if (rule.source.type === "host" || rule.source.type === "network") {
+            if (!rule.source.address) {
+                return "Please enter a source address.";
+            }
         }
+
+        if (rule.source.type === "range") {
+            if (!rule.source.start || !rule.source.end) {
+                return "Please enter both source range addresses.";
+            }
+        }
+
+        if (
+            rule.destination.type === "host" ||
+            rule.destination.type === "network"
+        ) {
+            if (!rule.destination.address) {
+                return "Please enter a destination address.";
+            }
+        }
+
+        if (rule.destination.type === "range") {
+            if (!rule.destination.start || !rule.destination.end) {
+                return "Please enter both destination range addresses.";
+            }
+        }
+
+        if (activeTab === "floating" && rule.interfaces.length === 0) {
+            return "Please select at least one interface for this floating rule.";
+        }
+
+        return null;
     }
 
-    async function toggleRule(id) {
-        if (busy) return;
-        setBusy(true);
-        try {
-            const result = await apiRequest(`/firewall/${encodeURIComponent(id)}/toggle`, { method: "PATCH" });
-            await loadFirewallRules();
-            setStatus(result.message);
-        } catch (error) {
-            setStatus(error.message, true);
-            alert(error.message);
-        } finally {
-            setBusy(false);
-            renderFirewallRules();
-        }
-    }
 
-    async function moveRule(index, offset) {
-        if (busy) return;
-        const target = index + offset;
-        if (target < 0 || target >= firewallRules.length) return;
-        const reordered = [...firewallRules];
-        [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
-        setBusy(true);
-        try {
-            const result = await apiRequest("/firewall/reorder", {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ ids: reordered.map(rule => rule.id) })
-            });
-            firewallRules = result.rules || reordered;
-            renderFirewallRules();
-            setStatus(result.message);
-        } catch (error) {
-            setStatus(error.message, true);
-            alert(error.message);
-        } finally {
-            setBusy(false);
-            renderFirewallRules();
-        }
-    }
+    // ==================================================
+    // SUBMIT RULE
+    // ==================================================
 
-    async function applyRules() {
-        if (busy) return;
-        setBusy(true);
-        setStatus("Applying firewall rules...");
-        try {
-            const result = await apiRequest("/firewall/apply", { method: "POST" });
-            setStatus(result.message);
-        } catch (error) {
-            setStatus(error.message, true);
-            alert(error.message);
-        } finally {
-            setBusy(false);
-            renderFirewallRules();
-        }
-    }
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
 
-    async function loadStates() {
-        try {
-            const params = new URLSearchParams();
-            if ($("state-search").value.trim()) params.set("search", $("state-search").value.trim());
-            if ($("state-protocol").value) params.set("protocol", $("state-protocol").value);
-            const data = await apiRequest(`/firewall/states?${params.toString()}`);
-            firewallStates = Array.isArray(data.states) ? data.states : [];
-            renderStates();
-        } catch (error) {
-            stateBody.replaceChildren();
-            addCell(stateBody.insertRow(), error.message).colSpan = 7;
-            stateCount.textContent = "0";
-            setStatus(error.message, true);
-        }
-    }
+        if (saving) return;
 
-    function renderStates() {
-        stateBody.replaceChildren();
-        stateCount.textContent = String(firewallStates.length);
-        if (!firewallStates.length) {
-            addCell(stateBody.insertRow(), "No tracked connections found.").colSpan = 7;
+        const rule = buildRule();
+
+        const validationError = validateRule(rule);
+
+        if (validationError) {
+            setStatus(validationError, "error");
             return;
         }
-        firewallStates.forEach(state => {
-            const row = stateBody.insertRow();
-            addCell(row, String(state.protocol).toUpperCase());
-            addCell(row, state.source);
-            addCell(row, state.sourcePort);
-            addCell(row, state.destination);
-            addCell(row, state.destinationPort);
-            addCell(row, state.state);
-            const cell = row.insertCell();
-            cell.appendChild(actionButton("Kill", "danger", () => killState(state.id)));
-        });
-    }
 
-    async function killState(id) {
-        if (!confirm("Terminate this connection state?")) return;
-        try {
-            const result = await apiRequest(`/firewall/states/${encodeURIComponent(id)}`, { method: "DELETE" });
-            setStatus(result.message);
-            await loadStates();
-        } catch (error) {
-            setStatus(error.message, true);
-            alert(error.message);
+        const rules = [...currentRules()];
+
+        const index = rules.findIndex(item => item.id === rule.id);
+
+        if (index >= 0) {
+            rules[index] = {
+                ...rules[index],
+                ...rule
+            };
+        } else {
+            rules.push(rule);
         }
-    }
 
-    function switchTab(tabName) {
-        document.querySelectorAll(".firewall-tab").forEach(button => {
-            button.classList.toggle("active", button.dataset.tab === tabName);
-        });
-        $("rules-panel").hidden = tabName !== "rules";
-        $("states-panel").hidden = tabName !== "states";
-        if (tabName === "states") {
-            loadStates();
-            if (!stateTimer) stateTimer = setInterval(loadStates, 5000);
-        } else if (stateTimer) {
-            clearInterval(stateTimer);
-            stateTimer = null;
+        if (activeTab === "floating") {
+            firewallData.floating = rules;
+        } else {
+            firewallData.rules[activeTab] = rules;
         }
-    }
 
-    $("add-rule-btn").addEventListener("click", openAddModal);
-    $("apply-rules-btn").addEventListener("click", applyRules);
-    $("close-modal-btn").addEventListener("click", closeModal);
-    $("cancel-rule-btn").addEventListener("click", closeModal);
-    form.addEventListener("submit", saveRule);
-    modal.addEventListener("click", event => { if (event.target === modal) closeModal(); });
+        closeModal();
+
+        await saveCurrentRules();
+    });
+
+
+    // ==================================================
+    // EDIT / DELETE
+    // ==================================================
+
+    tableBody.addEventListener("click", async event => {
+        const button = event.target.closest("button[data-action]");
+
+        if (!button || saving) return;
+
+        const id = button.dataset.id;
+        const rules = currentRules();
+
+        const rule = rules.find(item => item.id === id);
+
+        if (!rule) return;
+
+        if (button.dataset.action === "edit") {
+            openModal(rule);
+            return;
+        }
+
+        if (button.dataset.action === "delete") {
+            if (!confirm("Delete this firewall rule?")) {
+                return;
+            }
+
+            const updated = rules.filter(item => item.id !== id);
+
+            if (activeTab === "floating") {
+                firewallData.floating = updated;
+            } else {
+                firewallData.rules[activeTab] = updated;
+            }
+
+            await saveCurrentRules();
+        }
+    });
+
+
+    // ==================================================
+    // EVENT LISTENERS
+    // ==================================================
+
+    tabs.addEventListener("click", event => {
+        const button = event.target.closest(".firewall-tab");
+
+        if (!button) return;
+
+        switchTab(button.dataset.tab);
+    });
+
+
+    // Add Rule
+    addButton.addEventListener("click", event => {
+        event.preventDefault();
+
+        openModal();
+    });
+
+
+    // Apply Changes
+    applyButton.addEventListener("click", applyFirewallRules);
+
+
+    // Refresh
+    refreshButton.addEventListener("click", loadFirewallData);
+
+
+    // Close modal
+    modal.querySelectorAll("[data-close-modal]").forEach(button => {
+        button.addEventListener("click", closeModal);
+    });
+
+
+    // Address type
+    document.getElementById("source-type").addEventListener("change", () => {
+        updateAddressFields("source");
+    });
+
+    document.getElementById("destination-type").addEventListener("change", () => {
+        updateAddressFields("destination");
+    });
+
+
+    // Protocol
+    document.getElementById("rule-protocol").addEventListener("change", () => {
+        updateProtocolFields();
+    });
+
+
+    // Escape key
     document.addEventListener("keydown", event => {
-        if (event.key === "Escape" && modal.classList.contains("active")) closeModal();
+        if (
+            event.key === "Escape" &&
+            !modal.classList.contains("hidden")
+        ) {
+            closeModal();
+        }
     });
-    document.querySelectorAll(".firewall-tab").forEach(button => {
-        button.addEventListener("click", () => switchTab(button.dataset.tab));
-    });
-    $("refresh-states-btn").addEventListener("click", loadStates);
-    $("state-search").addEventListener("input", () => {
-        clearTimeout(window.netwallStateSearchTimer);
-        window.netwallStateSearchTimer = setTimeout(loadStates, 250);
-    });
-    $("state-protocol").addEventListener("change", loadStates);
 
-    loadFirewallRules();
-})();
+
+    // ==================================================
+    // INITIALIZE
+    // ==================================================
+
+    switchTab("floating");
+
+    loadFirewallData();
+
+    refreshTimer = setInterval(() => {
+        loadFirewallData();
+    }, 5000);
+
+    window.addEventListener("beforeunload", () => {
+        if (refreshTimer) {
+            clearInterval(refreshTimer);
+        }
+    });
+
+});

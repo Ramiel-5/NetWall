@@ -1,123 +1,100 @@
 const express = require("express");
 const router = express.Router();
 
-const firewallService = require("../services/firewallService");
-const { readAssignments } = require("../services/interfaceService");
-const { applyFirewallRules } = require("../services/firewallApplyService");
-const firewallStateService = require("../services/firewallStateService");
+const {
+    getFirewallState,
+    saveRules,
+    applyNftRules
+} = require("../services/firewallService");
 
-function sendError(res, error) {
-    console.error("Firewall error:", error);
-    const status = /not found/i.test(error.message)
-        ? 404
-        : error.code === "FIREWALL_APPLY_FAILED" ? 500 : 400;
-    res.status(status).json({ success: false, error: error.message || "Firewall operation failed" });
-}
+const {
+    getInterfaces
+} = require("../services/interfaceService");
+
+// --------------------------------------------------
+// Firewall page
+// --------------------------------------------------
 
 router.get("/", async (req, res) => {
     try {
-        const assignments = await readAssignments();
+        const interfaces = await getInterfaces();
+
         res.render("firewall", {
             activePage: "firewall",
-            interfaces: (assignments.interfaces || []).filter(item => item.nic)
+            interfaces
         });
     } catch (error) {
-        console.error("Unable to load firewall page:", error);
-        res.status(500).send("Unable to load firewall page");
+        console.error("Firewall page error:", error);
+        res.status(500).send("Unable to load Firewall page.");
     }
 });
 
-router.get("/data", async (req, res) => {
-    try {
-        const rules = await firewallService.getFirewallRules();
-        res.json({ success: true, rules });
-    } catch (error) {
-        sendError(res, error);
-    }
-});
+// --------------------------------------------------
+// Get firewall rules and counters
+// --------------------------------------------------
 
-router.post("/", async (req, res) => {
+router.get("/api", async (req, res) => {
     try {
-        const rule = await firewallService.runFirewallTransaction(
-            () => firewallService.addFirewallRule(req.body)
-        );
-        res.status(201).json({ success: true, message: "Firewall rule added and applied", rule });
-    } catch (error) {
-        sendError(res, error);
-    }
-});
+        const data = await getFirewallState();
 
-router.put("/reorder", async (req, res) => {
-    try {
-        const rules = await firewallService.runFirewallTransaction(
-            () => firewallService.reorderFirewallRules(req.body.ids)
-        );
-        res.json({ success: true, message: "Firewall rule order updated", rules });
-    } catch (error) {
-        sendError(res, error);
-    }
-});
+        res.set("Cache-Control", "no-store");
 
-router.post("/apply", async (req, res) => {
-    try {
-        const result = await applyFirewallRules();
-        res.json({ success: true, message: result.message || "Firewall rules applied" });
-    } catch (error) {
-        sendError(res, error);
-    }
-});
-
-router.get("/states", async (req, res) => {
-    try {
-        const states = await firewallStateService.listStates({
-            protocol: req.query.protocol,
-            search: req.query.search
+        res.json({
+            success: true,
+            data
         });
-        res.json({ success: true, states });
     } catch (error) {
-        sendError(res, error);
+        console.error("Firewall API error:", error);
+
+        res.status(500).json({
+            success: false,
+            message: error.message
+        });
     }
 });
 
-router.delete("/states/:id", async (req, res) => {
+// --------------------------------------------------
+// Save rules for tab
+// --------------------------------------------------
+
+router.put("/api/:tab", async (req, res) => {
     try {
-        const result = await firewallStateService.killState(req.params.id);
+        const tab = req.params.tab;
+        const rules = req.body.rules;
+
+        const saved = await saveRules(tab, rules);
+
+        res.json({
+            success: true,
+            message: "Firewall rules saved.",
+            rules: saved
+        });
+    } catch (error) {
+        console.error("Firewall save error:", error);
+
+        res.status(error.statusCode || 500).json({
+            success: false,
+            message: error.message
+        });
+    }
+});
+
+// --------------------------------------------------
+// Apply nftables rules
+// --------------------------------------------------
+
+router.post("/api/apply", async (req, res) => {
+    try {
+        const result = await applyNftRules();
+
         res.json(result);
     } catch (error) {
-        sendError(res, error);
-    }
-});
+        console.error("Firewall apply error:", error);
 
-router.put("/:id", async (req, res) => {
-    try {
-        const rule = await firewallService.runFirewallTransaction(
-            () => firewallService.updateFirewallRule(req.params.id, req.body)
-        );
-        res.json({ success: true, message: "Firewall rule updated and applied", rule });
-    } catch (error) {
-        sendError(res, error);
-    }
-});
-
-router.delete("/:id", async (req, res) => {
-    try {
-        await firewallService.runFirewallTransaction(
-            () => firewallService.deleteFirewallRule(req.params.id)
-        );
-        res.json({ success: true, message: "Firewall rule deleted and applied" });
-    } catch (error) {
-        sendError(res, error);
-    }
-});
-
-router.patch("/:id/toggle", async (req, res) => {
-    try {
-        const rule = await firewallService.runFirewallTransaction(
-            () => firewallService.toggleFirewallRule(req.params.id)
-        );
-        res.json({ success: true, message: "Firewall rule status updated and applied", rule });
-    } catch (error) {
-        sendError(res, error);
+        res.status(500).json({
+            success: false,
+            message: error.message
+        });
     }
 });
 

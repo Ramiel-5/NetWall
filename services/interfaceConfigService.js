@@ -1,5 +1,6 @@
 const fs = require("fs/promises");
 const path = require("path");
+const net = require("net");
 const YAML = require("yaml");
 
 const { execFile } = require("child_process");
@@ -57,6 +58,53 @@ async function execute(command, args, timeout) {
     });
 }
 
+// ==========================================
+// DNS VALIDATION
+// ==========================================
+
+function normalizeDnsAddresses(dns) {
+    const addresses = dns?.addresses ?? [];
+
+    if (!Array.isArray(addresses)) {
+        throw validationError(
+            "DNS addresses must be an array."
+        );
+    }
+
+    const result = [];
+
+    for (const value of addresses) {
+        if (typeof value !== "string") {
+            throw validationError(
+                "Invalid DNS address."
+            );
+        }
+
+        const address = value.trim();
+
+        // Ignore empty input fields.
+        if (!address) continue;
+
+        // Accept IPv4 and IPv6 only.
+        if (net.isIP(address) === 0) {
+            throw validationError(
+                `Invalid DNS address: ${address}`
+            );
+        }
+
+        // Remove duplicates.
+        if (!result.includes(address)) {
+            result.push(address);
+        }
+    }
+
+    return result;
+}
+
+// ==========================================
+// BUILD INTERFACE CONFIGURATION
+// ==========================================
+
 function buildInterfaceConfig(config) {
     const ethernet = {
         mtu: Number(config.mtu),
@@ -70,11 +118,16 @@ function buildInterfaceConfig(config) {
     }
 
     if (config.macAddress) {
-        ethernet.macaddress = config.macAddress.toLowerCase();
+        ethernet.macaddress =
+            config.macAddress.toLowerCase();
     }
 
     const addresses = [];
     const routes = [];
+
+    // ======================================
+    // IPv4
+    // ======================================
 
     if (config.ipv4.type === "static") {
         addresses.push(
@@ -89,6 +142,10 @@ function buildInterfaceConfig(config) {
         }
     }
 
+    // ======================================
+    // IPv6
+    // ======================================
+
     if (config.ipv6.type === "static") {
         addresses.push(
             `${config.ipv6.address}/${config.ipv6.prefix}`
@@ -102,12 +159,26 @@ function buildInterfaceConfig(config) {
         }
     }
 
-    if (addresses.length) {
+    if (addresses.length > 0) {
         ethernet.addresses = addresses;
     }
 
-    if (routes.length) {
+    if (routes.length > 0) {
         ethernet.routes = routes;
+    }
+
+    // ======================================
+    // DNS
+    // ======================================
+
+    const dnsAddresses = normalizeDnsAddresses(
+        config.dns
+    );
+
+    if (dnsAddresses.length > 0) {
+        ethernet.nameservers = {
+            addresses: dnsAddresses
+        };
     }
 
     return ethernet;
@@ -119,7 +190,11 @@ function buildInterfaceConfig(config) {
 
 async function readFileBackup() {
     try {
-        const content = await fs.readFile(NETPLAN_FILE, "utf8");
+        const content = await fs.readFile(
+            NETPLAN_FILE,
+            "utf8"
+        );
+
         const stat = await fs.stat(NETPLAN_FILE);
 
         return {
@@ -156,7 +231,10 @@ async function writeAtomic(content) {
 
         await fs.rename(tempFile, NETPLAN_FILE);
     } catch (error) {
-        await fs.rm(tempFile, { force: true }).catch(() => {});
+        await fs.rm(tempFile, {
+            force: true
+        }).catch(() => {});
+
         throw error;
     }
 }
@@ -192,12 +270,17 @@ async function restoreFile(backup) {
 // BUILD SINGLE NETPLAN FILE
 // ==========================================
 
-async function buildNetplanDocument(interfaceName, pendingConfig) {
-    const [physicalInterfaces, currentData] =
-        await Promise.all([
-            getInterfaces(),
-            readInterfaceConfig()
-        ]);
+async function buildNetplanDocument(
+    interfaceName,
+    pendingConfig
+) {
+    const [
+        physicalInterfaces,
+        currentData
+    ] = await Promise.all([
+        getInterfaces(),
+        readInterfaceConfig()
+    ]);
 
     const ethernets = {};
 
@@ -206,13 +289,15 @@ async function buildNetplanDocument(interfaceName, pendingConfig) {
 
         let config = currentData.interfaces[name];
 
+        // Replace the selected interface with pending config.
         if (name === interfaceName) {
             config = pendingConfig;
         }
 
         if (!config) continue;
 
-        ethernets[name] = buildInterfaceConfig(config);
+        ethernets[name] =
+            buildInterfaceConfig(config);
     }
 
     return {
@@ -248,7 +333,11 @@ async function applyNetplan(interfaceName) {
 
     const interfaces = await getInterfaces();
 
-    if (!interfaces.some(item => item.name === interfaceName)) {
+    if (
+        !interfaces.some(
+            item => item.name === interfaceName
+        )
+    ) {
         throw validationError(
             `Interface ${interfaceName} does not exist.`,
             404
@@ -269,13 +358,21 @@ async function applyNetplan(interfaceName) {
         pendingConfig
     );
 
-    const yamlContent = serializeNetplan(document);
+    const yamlContent =
+        serializeNetplan(document);
+
     const backup = await readFileBackup();
 
-    // Write the single Netplan file.
+    // ======================================
+    // WRITE CONFIGURATION
+    // ======================================
+
     await writeAtomic(yamlContent);
 
-    // Validate configuration.
+    // ======================================
+    // VALIDATE CONFIGURATION
+    // ======================================
+
     try {
         await execute(
             "netplan",
@@ -292,14 +389,19 @@ async function applyNetplan(interfaceName) {
             );
         }
 
-        await clearPendingInterfaceConfig(interfaceName);
+        await clearPendingInterfaceConfig(
+            interfaceName
+        );
 
         throw new Error(
             `Netplan validation failed: ${error.message}`
         );
     }
 
-    // Apply configuration.
+    // ======================================
+    // APPLY CONFIGURATION
+    // ======================================
+
     try {
         await execute(
             "netplan",
@@ -316,19 +418,25 @@ async function applyNetplan(interfaceName) {
             );
         }
 
-        await clearPendingInterfaceConfig(interfaceName);
+        await clearPendingInterfaceConfig(
+            interfaceName
+        );
 
         throw new Error(
             `Netplan apply failed: ${error.message}`
         );
     }
 
-    // Start rollback timer.
+    // ======================================
+    // START ROLLBACK TIMER
+    // ======================================
+
     const state = {
         interfaceName,
         backup,
         startedAt: Date.now(),
-        expiresAt: Date.now() + APPLY_TIMEOUT * 1000,
+        expiresAt:
+            Date.now() + APPLY_TIMEOUT * 1000,
         timer: null,
         rollingBack: false
     };
@@ -367,7 +475,8 @@ async function applyNetplan(interfaceName) {
         pendingConfirmation: true,
         interface: interfaceName,
         timeout: APPLY_TIMEOUT,
-        message: "Network configuration applied. Confirm within 120 seconds."
+        message:
+            "Network configuration applied. Confirm within 120 seconds."
     };
 }
 
@@ -429,7 +538,8 @@ async function rejectNetplan() {
         return {
             success: true,
             rolledBack: true,
-            message: "Previous network configuration restored."
+            message:
+                "Previous network configuration restored."
         };
     } catch (error) {
         state.rollingBack = false;
@@ -437,7 +547,10 @@ async function rejectNetplan() {
         state.timer = setTimeout(async () => {
             try {
                 await restoreFile(state.backup);
-                await clearPendingInterfaceConfig(state.interfaceName);
+
+                await clearPendingInterfaceConfig(
+                    state.interfaceName
+                );
             } catch (rollbackError) {
                 console.error(
                     "Netplan rollback failed:",

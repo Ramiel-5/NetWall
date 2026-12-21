@@ -1,217 +1,1046 @@
+
 const fs = require("fs/promises");
 const path = require("path");
 const net = require("net");
+const { execFile } = require("child_process");
+const { promisify } = require("util");
 const { randomUUID } = require("crypto");
-const { readAssignments } = require("./interfaceService");
-const { applyFirewallRules } = require("./firewallApplyService");
+
+const { getInterfaces } = require("./interfaceService");
+
+const execFileAsync = promisify(execFile);
+
+// ==================================================
+// CONFIGURATION
+// ==================================================
 
 const DATA_DIR = path.join(__dirname, "..", "data");
-const CONFIG_FILE = path.join(DATA_DIR, "firewall-rules.json");
-const VALID_ACTIONS = ["ACCEPT", "DROP", "REJECT"];
-const VALID_PROTOCOLS = ["tcp", "udp", "icmp", "icmpv6", "all"];
-const VALID_STATE_TYPES = ["keep"];
-let transactionQueue = Promise.resolve();
+const RULES_FILE = path.join(DATA_DIR, "firewall-rules.json");
+const TEMP_FILE = path.join(DATA_DIR, ".netwall-firewall-rules.nft");
 
-async function readConfig() {
+const NFT_FAMILY = "inet";
+const NFT_TABLE = "netwall_filter";
+const NFT_CHAIN = "forward";
+
+const VALID_ACTIONS = ["pass", "block", "reject"];
+
+const VALID_PROTOCOLS = [
+    "any",
+    "tcp",
+    "udp",
+    "tcp-udp",
+    "icmp",
+    "icmpv6"
+];
+
+const VALID_FAMILIES = ["any", "ipv4", "ipv6"];
+const VALID_DIRECTIONS = ["in", "out", "any"];
+
+const VALID_ADDRESS_TYPES = [
+    "any",
+    "host",
+    "network",
+    "range"
+];
+
+let writeQueue = Promise.resolve();
+
+// ==================================================
+// ERRORS
+// ==================================================
+
+function validationError(message, statusCode = 400) {
+    const error = new Error(message);
+    error.statusCode = statusCode;
+    return error;
+}
+
+// ==================================================
+// DEFAULT DATA
+// ==================================================
+
+function defaultRulesData() {
+    return {
+        floating: [],
+        interfaces: {}
+    };
+}
+
+async function writeRulesData(data) {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+
+    const tempPath =
+        `${RULES_FILE}.${process.pid}.${randomUUID()}.tmp`;
+
     try {
-        const raw = await fs.readFile(CONFIG_FILE, "utf8");
-        const config = JSON.parse(raw);
-        if (!config || !Array.isArray(config.rules)) {
-            throw new Error("Invalid firewall-rules.json: expected a rules array");
-        }
-        return { rules: config.rules };
+        await fs.writeFile(
+            tempPath,
+            `${JSON.stringify(data, null, 4)}\n`,
+            {
+                encoding: "utf8",
+                mode: 0o600
+            }
+        );
+
+        await fs.rename(tempPath, RULES_FILE);
     } catch (error) {
-        if (error.code === "ENOENT") return { rules: [] };
+        await fs.rm(tempPath, { force: true }).catch(() => {});
         throw error;
     }
 }
 
-async function saveConfig(config) {
+async function ensureDataFile() {
     await fs.mkdir(DATA_DIR, { recursive: true });
-    const tempFile = `${CONFIG_FILE}.${process.pid}.${randomUUID()}.tmp`;
+
     try {
-        await fs.writeFile(tempFile, `${JSON.stringify(config, null, 4)}\n`, { mode: 0o600 });
-        await fs.rename(tempFile, CONFIG_FILE);
-    } finally {
-        await fs.rm(tempFile, { force: true }).catch(() => {});
-    }
-}
-
-function normalizeRule(rule, existing = {}) {
-    const protocol = String(rule.protocol ?? existing.protocol ?? "all").toLowerCase();
-    const stateType = String(rule.stateType ?? existing.stateType ?? "keep").toLowerCase();
-
-    return {
-        id: existing.id || rule.id || randomUUID(),
-        position: Number.isInteger(existing.position) ? existing.position : Number(rule.position) || 0,
-        enabled: rule.enabled === undefined ? (existing.enabled !== false) : rule.enabled !== false,
-        interface: String(rule.interface ?? existing.interface ?? "").trim().toUpperCase(),
-        action: String(rule.action ?? existing.action ?? "ACCEPT").toUpperCase(),
-        protocol,
-        stateType,
-        source: String(rule.source ?? existing.source ?? "").trim(),
-        sourcePort: String(rule.sourcePort ?? existing.sourcePort ?? "").trim(),
-        destination: String(rule.destination ?? existing.destination ?? "").trim(),
-        destinationPort: String(rule.destinationPort ?? existing.destinationPort ?? "").trim(),
-        description: String(rule.description ?? existing.description ?? "").trim()
-    };
-}
-
-function validAddress(value) {
-    if (!value) return true;
-    const parts = value.split("/");
-    if (parts.length > 2) return false;
-    const family = net.isIP(parts[0]);
-    if (!family) return false;
-    if (parts.length === 1) return true;
-    if (!/^\d+$/.test(parts[1])) return false;
-    const prefix = Number(parts[1]);
-    return prefix >= 0 && prefix <= (family === 4 ? 32 : 128);
-}
-
-function validPort(value) {
-    if (!value) return true;
-    if (!/^\d+$/.test(value)) return false;
-    const port = Number(value);
-    return port >= 1 && port <= 65535;
-}
-
-async function validateRule(rule) {
-    if (!rule || typeof rule !== "object" || Array.isArray(rule)) {
-        throw new Error("Invalid firewall rule");
-    }
-    if (!VALID_ACTIONS.includes(rule.action)) throw new Error("Invalid action");
-    if (!VALID_PROTOCOLS.includes(rule.protocol)) throw new Error("Invalid protocol");
-    if (!VALID_STATE_TYPES.includes(rule.stateType)) {
-        throw new Error("Only Keep State is currently supported");
-    }
-    if (!rule.interface) throw new Error("Interface is required");
-
-    const assignments = await readAssignments();
-    const assigned = (assignments.interfaces || []).filter(item => item.nic);
-    const validInterfaces = assigned.map(item => String(item.id).toUpperCase());
-    validInterfaces.push("FLOATING");
-    if (!validInterfaces.includes(rule.interface)) {
-        throw new Error("Selected interface is not assigned to a network adapter");
-    }
-
-    if (!validAddress(rule.source)) throw new Error("Source must be a valid IPv4/IPv6 address or CIDR");
-    if (!validAddress(rule.destination)) throw new Error("Destination must be a valid IPv4/IPv6 address or CIDR");
-
-    if (rule.sourcePort && !["tcp", "udp"].includes(rule.protocol)) {
-        throw new Error("Source port can only be used with TCP or UDP");
-    }
-    if (rule.destinationPort && !["tcp", "udp"].includes(rule.protocol)) {
-        throw new Error("Destination port can only be used with TCP or UDP");
-    }
-    if (!validPort(rule.sourcePort) || !validPort(rule.destinationPort)) {
-        throw new Error("Ports must be between 1 and 65535");
-    }
-    if (rule.protocol === "icmp" && [rule.source, rule.destination].some(v => v && net.isIP(v.split("/")[0]) === 6)) {
-        throw new Error("ICMP rules require IPv4 addresses; use ICMPv6 for IPv6");
-    }
-    if (rule.protocol === "icmpv6" && [rule.source, rule.destination].some(v => v && net.isIP(v.split("/")[0]) === 4)) {
-        throw new Error("ICMPv6 rules require IPv6 addresses");
-    }
-    if (rule.description.length > 200) throw new Error("Description must be 200 characters or fewer");
-}
-
-function sortRules(rules) {
-    return [...rules].sort((a, b) => (a.position || 0) - (b.position || 0));
-}
-
-async function getFirewallRules(interfaceId = null) {
-    const { rules } = await readConfig();
-    const sorted = sortRules(rules);
-    if (!interfaceId) return sorted;
-    return sorted.filter(rule => rule.interface === String(interfaceId).toUpperCase());
-}
-
-async function addFirewallRule(data) {
-    const rule = normalizeRule(data);
-    await validateRule(rule);
-    const config = await readConfig();
-    rule.position = config.rules.length
-        ? Math.max(...config.rules.map(item => Number(item.position) || 0)) + 1
-        : 1;
-    config.rules.push(rule);
-    await saveConfig(config);
-    return rule;
-}
-
-async function updateFirewallRule(id, data) {
-    const config = await readConfig();
-    const index = config.rules.findIndex(item => item.id === id);
-    if (index < 0) throw new Error("Firewall rule not found");
-    const updated = normalizeRule(data, config.rules[index]);
-    updated.id = config.rules[index].id;
-    updated.position = config.rules[index].position;
-    await validateRule(updated);
-    config.rules[index] = updated;
-    await saveConfig(config);
-    return updated;
-}
-
-async function deleteFirewallRule(id) {
-    const config = await readConfig();
-    const before = config.rules.length;
-    config.rules = config.rules.filter(item => item.id !== id);
-    if (config.rules.length === before) throw new Error("Firewall rule not found");
-    config.rules = sortRules(config.rules).map((rule, index) => ({ ...rule, position: index + 1 }));
-    await saveConfig(config);
-}
-
-async function toggleFirewallRule(id) {
-    const config = await readConfig();
-    const rule = config.rules.find(item => item.id === id);
-    if (!rule) throw new Error("Firewall rule not found");
-    rule.enabled = rule.enabled === false;
-    await saveConfig(config);
-    return rule;
-}
-
-async function reorderFirewallRules(ids) {
-    if (!Array.isArray(ids)) throw new Error("Rule IDs must be an array");
-    const config = await readConfig();
-    if (ids.length !== config.rules.length || new Set(ids).size !== ids.length) {
-        throw new Error("Invalid rule order");
-    }
-    const byId = new Map(config.rules.map(rule => [rule.id, rule]));
-    if (ids.some(id => !byId.has(id))) throw new Error("Invalid rule order");
-    config.rules = ids.map((id, index) => ({ ...byId.get(id), position: index + 1 }));
-    await saveConfig(config);
-    return sortRules(config.rules);
-}
-
-async function runFirewallTransaction(operation) {
-    const run = async () => {
-        const previous = await readConfig();
-        try {
-            const result = await operation();
-            await applyFirewallRules();
-            return result;
-        } catch (error) {
-            await saveConfig(previous);
-            try {
-                await applyFirewallRules();
-            } catch (rollbackError) {
-                error.message += `; rollback apply also failed: ${rollbackError.message}`;
-            }
+        await fs.access(RULES_FILE);
+    } catch (error) {
+        if (error.code !== "ENOENT") {
             throw error;
         }
-    };
-    const current = transactionQueue.then(run, run);
-    transactionQueue = current.catch(() => {});
-    return current;
+
+        await writeRulesData(defaultRulesData());
+    }
 }
 
+// ==================================================
+// READ / WRITE JSON
+// ==================================================
+
+async function readRulesData() {
+    await ensureDataFile();
+
+    const content = await fs.readFile(RULES_FILE, "utf8");
+    const data = JSON.parse(content);
+
+    return {
+        floating: Array.isArray(data.floating)
+            ? data.floating
+            : [],
+
+        interfaces:
+            data.interfaces &&
+            typeof data.interfaces === "object" &&
+            !Array.isArray(data.interfaces)
+                ? data.interfaces
+                : {}
+    };
+}
+
+function queueWrite(operation) {
+    const result = writeQueue.then(operation);
+
+    writeQueue = result.catch(() => {});
+
+    return result;
+}
+
+// ==================================================
+// PHYSICAL INTERFACES
+// ==================================================
+
+async function getPhysicalInterfaceNames() {
+    const interfaces = await getInterfaces();
+
+    return interfaces
+        .map(item => item.name)
+        .filter(name => typeof name === "string" && name.length > 0);
+}
+
+// ==================================================
+// IP HELPERS
+// ==================================================
+
+function validateAddress(value, family = "any") {
+    const address = String(value || "").trim();
+
+    if (!address) {
+        throw validationError("Address is required.");
+    }
+
+    const parts = address.split("/");
+
+    if (parts.length > 2) {
+        throw validationError("Invalid IP address.");
+    }
+
+    const ip = parts[0];
+    const version = net.isIP(ip);
+
+    if (!version) {
+        throw validationError("Invalid IP address.");
+    }
+
+    if (family === "ipv4" && version !== 4) {
+        throw validationError("Expected an IPv4 address.");
+    }
+
+    if (family === "ipv6" && version !== 6) {
+        throw validationError("Expected an IPv6 address.");
+    }
+
+    if (parts.length === 2) {
+        const prefix = Number(parts[1]);
+        const max = version === 4 ? 32 : 128;
+
+        if (
+            !Number.isInteger(prefix) ||
+            prefix < 0 ||
+            prefix > max
+        ) {
+            throw validationError("Invalid network prefix.");
+        }
+    }
+
+    return {
+        address,
+        version,
+        hasPrefix: parts.length === 2
+    };
+}
+
+function ipToBigInt(address) {
+    const version = net.isIP(address);
+
+    if (version === 4) {
+        return address
+            .split(".")
+            .reduce(
+                (result, part) =>
+                    (result << 8n) | BigInt(Number(part)),
+                0n
+            );
+    }
+
+    if (version !== 6) {
+        throw validationError("Invalid IP address.");
+    }
+
+    let ip = address.toLowerCase();
+
+    // Convert embedded IPv4 into two IPv6 groups.
+    if (ip.includes(".")) {
+        const lastColon = ip.lastIndexOf(":");
+        const ipv4 = ip.slice(lastColon + 1);
+
+        const value = ipToBigInt(ipv4);
+
+        const high = Number((value >> 16n) & 0xffffn);
+        const low = Number(value & 0xffffn);
+
+        ip = `${ip.slice(0, lastColon)}:${high.toString(16)}:${low.toString(16)}`;
+    }
+
+    const halves = ip.split("::");
+
+    let groups;
+
+    if (halves.length === 2) {
+        const left = halves[0]
+            ? halves[0].split(":")
+            : [];
+
+        const right = halves[1]
+            ? halves[1].split(":")
+            : [];
+
+        const missing = 8 - left.length - right.length;
+
+        if (missing < 1) {
+            throw validationError("Invalid IPv6 address.");
+        }
+
+        groups = [
+            ...left,
+            ...Array(missing).fill("0"),
+            ...right
+        ];
+    } else {
+        groups = ip.split(":");
+    }
+
+    if (groups.length !== 8) {
+        throw validationError("Invalid IPv6 address.");
+    }
+
+    return groups.reduce(
+        (result, group) =>
+            (result << 16n) | BigInt(parseInt(group, 16)),
+        0n
+    );
+}
+
+// ==================================================
+// PORT VALIDATION
+// ==================================================
+
+function validatePort(value) {
+    if (
+        value === "" ||
+        value === null ||
+        value === undefined
+    ) {
+        return "";
+    }
+
+    const port = Number(value);
+
+    if (
+        !Number.isInteger(port) ||
+        port < 1 ||
+        port > 65535
+    ) {
+        throw validationError("Invalid port number.");
+    }
+
+    return port;
+}
+
+// ==================================================
+// ADDRESS SELECTOR
+// ==================================================
+
+function normalizeAddress(input = {}, family = "any") {
+    const type = input.type || "any";
+
+    if (!VALID_ADDRESS_TYPES.includes(type)) {
+        throw validationError("Invalid address type.");
+    }
+
+    if (type === "any") {
+        return {
+            type: "any",
+            address: "",
+            start: "",
+            end: ""
+        };
+    }
+
+    if (type === "host" || type === "network") {
+        const result = validateAddress(input.address, family);
+
+        if (type === "host" && result.hasPrefix) {
+            throw validationError(
+                "Host address must not contain a network prefix."
+            );
+        }
+
+        if (type === "network" && !result.hasPrefix) {
+            throw validationError(
+                "Network address must include a prefix."
+            );
+        }
+
+        return {
+            type,
+            address: result.address,
+            start: "",
+            end: ""
+        };
+    }
+
+    const start = validateAddress(input.start, family);
+    const end = validateAddress(input.end, family);
+
+    if (start.hasPrefix || end.hasPrefix) {
+        throw validationError(
+            "Address range must contain individual IP addresses."
+        );
+    }
+
+    if (start.version !== end.version) {
+        throw validationError(
+            "Address range must use the same IP family."
+        );
+    }
+
+    if (
+        ipToBigInt(start.address) >
+        ipToBigInt(end.address)
+    ) {
+        throw validationError(
+            "Range start must not be greater than range end."
+        );
+    }
+
+    return {
+        type: "range",
+        address: "",
+        start: start.address,
+        end: end.address
+    };
+}
+
+// ==================================================
+// RULE NORMALIZATION
+// ==================================================
+
+function normalizeRule(input = {}, options = {}) {
+    if (
+        !input ||
+        typeof input !== "object" ||
+        Array.isArray(input)
+    ) {
+        throw validationError("Invalid firewall rule.");
+    }
+
+    const action = String(input.action || "pass").toLowerCase();
+    const protocol = String(input.protocol || "any").toLowerCase();
+    const family = String(input.family || "any").toLowerCase();
+
+    if (!VALID_ACTIONS.includes(action)) {
+        throw validationError("Invalid firewall action.");
+    }
+
+    if (!VALID_PROTOCOLS.includes(protocol)) {
+        throw validationError("Invalid protocol.");
+    }
+
+    if (!VALID_FAMILIES.includes(family)) {
+        throw validationError("Invalid address family.");
+    }
+
+    const description = String(input.description || "").trim();
+
+    if (description.length > 120) {
+        throw validationError(
+            "Description must not exceed 120 characters."
+        );
+    }
+
+    const id = String(
+        options.id || input.id || randomUUID()
+    );
+
+    if (
+        id.length > 80 ||
+        !/^[a-zA-Z0-9_-]+$/.test(id)
+    ) {
+        throw validationError("Invalid firewall rule ID.");
+    }
+
+    const source = normalizeAddress(input.source, family);
+    const destination = normalizeAddress(input.destination, family);
+
+    const sourceVersion = source.type === "range"
+        ? net.isIP(source.start)
+        : source.type === "any"
+            ? 0
+            : net.isIP(source.address.split("/")[0]);
+
+    const destinationVersion = destination.type === "range"
+        ? net.isIP(destination.start)
+        : destination.type === "any"
+            ? 0
+            : net.isIP(destination.address.split("/")[0]);
+
+    if (
+        sourceVersion &&
+        destinationVersion &&
+        sourceVersion !== destinationVersion
+    ) {
+        throw validationError(
+            "Source and destination must use the same IP family."
+        );
+    }
+
+    const addressVersion = sourceVersion || destinationVersion;
+
+    if (
+        family === "ipv4" &&
+        addressVersion === 6
+    ) {
+        throw validationError("Expected IPv4 addresses.");
+    }
+
+    if (
+        family === "ipv6" &&
+        addressVersion === 4
+    ) {
+        throw validationError("Expected IPv6 addresses.");
+    }
+
+    if (protocol === "icmp" && family === "ipv6") {
+        throw validationError(
+            "ICMP protocol requires IPv4 or Any family."
+        );
+    }
+
+    if (protocol === "icmpv6" && family === "ipv4") {
+        throw validationError(
+            "ICMPv6 protocol requires IPv6 or Any family."
+        );
+    }
+
+    const supportsPorts = [
+        "tcp",
+        "udp",
+        "tcp-udp"
+    ].includes(protocol);
+
+    const sourcePort = supportsPorts
+        ? validatePort(input.sourcePort)
+        : "";
+
+    const destinationPort = supportsPorts
+        ? validatePort(input.destinationPort)
+        : "";
+
+    const rule = {
+        id,
+        enabled: input.enabled !== false,
+        action,
+        family,
+        protocol,
+        source,
+        sourcePort,
+        destination,
+        destinationPort,
+        log: input.log === true,
+        description
+    };
+
+    if (options.floating) {
+        const direction = String(
+            input.direction || "in"
+        ).toLowerCase();
+
+        if (!VALID_DIRECTIONS.includes(direction)) {
+            throw validationError("Invalid floating direction.");
+        }
+
+        const available = options.interfaces || [];
+
+        const selected = Array.isArray(input.interfaces)
+            ? [...new Set(input.interfaces)]
+            : [];
+
+        if (!selected.length) {
+            throw validationError(
+                "Select at least one interface for a floating rule."
+            );
+        }
+
+        for (const name of selected) {
+            if (!available.includes(name)) {
+                throw validationError(
+                    `Invalid interface: ${name}`
+                );
+            }
+        }
+
+        rule.direction = direction;
+        rule.interfaces = selected;
+        rule.quick = input.quick === true;
+    } else {
+        rule.interface = options.interfaceName;
+    }
+
+    return rule;
+}
+
+// ==================================================
+// GET FIREWALL CONFIG
+// ==================================================
+
+async function getFirewallConfig() {
+    const [data, interfaceNames] = await Promise.all([
+        readRulesData(),
+        getPhysicalInterfaceNames()
+    ]);
+
+    const rules = {};
+
+    for (const name of interfaceNames) {
+        rules[name] = Array.isArray(data.interfaces[name])
+            ? data.interfaces[name]
+            : [];
+    }
+
+    return {
+        interfaces: interfaceNames,
+        floating: data.floating,
+        rules
+    };
+}
+
+// ==================================================
+// SAVE RULES
+// ==================================================
+
+async function saveRules(tab, rules) {
+    if (!Array.isArray(rules)) {
+        throw validationError("Rules must be an array.");
+    }
+
+    const interfaceNames = await getPhysicalInterfaceNames();
+
+    if (
+        tab !== "floating" &&
+        !interfaceNames.includes(tab)
+    ) {
+        throw validationError("Unknown interface.", 404);
+    }
+
+    const normalized = rules.map(rule => {
+        if (tab === "floating") {
+            return normalizeRule(rule, {
+                floating: true,
+                interfaces: interfaceNames
+            });
+        }
+
+        return normalizeRule(rule, {
+            interfaceName: tab
+        });
+    });
+
+    const ids = normalized.map(rule => rule.id);
+
+    if (new Set(ids).size !== ids.length) {
+        throw validationError("Duplicate firewall rule ID.");
+    }
+
+    return queueWrite(async () => {
+        const data = await readRulesData();
+
+        if (tab === "floating") {
+            data.floating = normalized;
+        } else {
+            data.interfaces[tab] = normalized;
+        }
+
+        await writeRulesData(data);
+
+        return normalized;
+    });
+}
+
+// ==================================================
+// NFT STRING HELPERS
+// ==================================================
+
+function nftQuote(value) {
+    return `"${String(value)
+        .replace(/\\/g, "\\\\")
+        .replace(/"/g, '\\"')
+        .replace(/\n/g, "")
+        .replace(/\r/g, "")}"`;
+}
+
+// ==================================================
+// ADDRESS EXPRESSIONS
+// ==================================================
+
+function addressExpression(selector, side) {
+    if (!selector || selector.type === "any") {
+        return [];
+    }
+
+    const address = selector.type === "range"
+        ? `${selector.start}-${selector.end}`
+        : selector.address;
+
+    const ip = selector.type === "range"
+        ? selector.start
+        : address.split("/")[0];
+
+    const version = net.isIP(ip);
+
+    const nftFamily = version === 6 ? "ip6" : "ip";
+
+    return [
+        `${nftFamily} ${side} ${address}`
+    ];
+}
+
+// ==================================================
+// PROTOCOL EXPRESSIONS
+// ==================================================
+
+function protocolExpression(protocol) {
+    switch (protocol) {
+        case "tcp":
+            return ["meta l4proto tcp"];
+
+        case "udp":
+            return ["meta l4proto udp"];
+
+        case "tcp-udp":
+            return ["meta l4proto { tcp, udp }"];
+
+        case "icmp":
+            return ["meta l4proto icmp"];
+
+        case "icmpv6":
+            return ["meta l4proto ipv6-icmp"];
+
+        default:
+            return [];
+    }
+}
+
+// ==================================================
+// BUILD ONE NFT RULE
+// ==================================================
+
+function buildNftRule(rule, interfaceNames, direction) {
+    if (!rule.enabled) {
+        return "";
+    }
+
+    const expressions = [];
+
+    if (direction === "in") {
+        if (interfaceNames.length === 1) {
+            expressions.push(
+                `iifname ${nftQuote(interfaceNames[0])}`
+            );
+        } else {
+            expressions.push(
+                `iifname { ${interfaceNames.map(nftQuote).join(", ")} }`
+            );
+        }
+    }
+
+    if (direction === "out") {
+        if (interfaceNames.length === 1) {
+            expressions.push(
+                `oifname ${nftQuote(interfaceNames[0])}`
+            );
+        } else {
+            expressions.push(
+                `oifname { ${interfaceNames.map(nftQuote).join(", ")} }`
+            );
+        }
+    }
+
+    if (rule.family === "ipv4") {
+        expressions.push("meta nfproto ipv4");
+    } else if (rule.family === "ipv6") {
+        expressions.push("meta nfproto ipv6");
+    }
+
+    expressions.push(
+        ...protocolExpression(rule.protocol)
+    );
+
+    expressions.push(
+        ...addressExpression(rule.source, "saddr")
+    );
+
+    expressions.push(
+        ...addressExpression(rule.destination, "daddr")
+    );
+
+    if (rule.sourcePort) {
+        expressions.push(`th sport ${rule.sourcePort}`);
+    }
+
+    if (rule.destinationPort) {
+        expressions.push(`th dport ${rule.destinationPort}`);
+    }
+
+    if (rule.log) {
+        expressions.push(
+            `log prefix ${nftQuote(`NetWall ${rule.id} `)}`
+        );
+    }
+
+    expressions.push("counter");
+
+    if (rule.action === "pass") {
+        expressions.push("accept");
+    } else if (rule.action === "block") {
+        expressions.push("drop");
+    } else {
+        expressions.push(
+            "reject with icmpx type admin-prohibited"
+        );
+    }
+
+    return `add rule ${NFT_FAMILY} ${NFT_TABLE} ${NFT_CHAIN} ${expressions.join(" ")} comment ${nftQuote(`netwall:${rule.id}`)}`;
+}
+
+// ==================================================
+// BUILD FLOATING RULES
+// ==================================================
+
+function buildFloatingRules(rule) {
+    if (!rule.enabled) {
+        return [];
+    }
+
+    const lines = [];
+
+    if (
+        rule.direction === "in" ||
+        rule.direction === "any"
+    ) {
+        const line = buildNftRule(
+            rule,
+            rule.interfaces,
+            "in"
+        );
+
+        if (line) {
+            lines.push(line);
+        }
+    }
+
+    if (
+        rule.direction === "out" ||
+        rule.direction === "any"
+    ) {
+        const line = buildNftRule(
+            rule,
+            rule.interfaces,
+            "out"
+        );
+
+        if (line) {
+            lines.push(line);
+        }
+    }
+
+    return lines;
+}
+
+// ==================================================
+// BUILD COMPLETE RULESET
+// ==================================================
+
+function buildRuleset(data, interfaceNames) {
+    const lines = [
+        `add table ${NFT_FAMILY} ${NFT_TABLE}`,
+
+        `add chain ${NFT_FAMILY} ${NFT_TABLE} ${NFT_CHAIN} { type filter hook forward priority filter; policy accept; }`
+    ];
+
+    // Floating rules first.
+    for (const rule of data.floating) {
+        lines.push(...buildFloatingRules(rule));
+    }
+
+    // Physical interface rules.
+    for (const name of interfaceNames) {
+        const rules = data.interfaces[name] || [];
+
+        for (const rule of rules) {
+            const line = buildNftRule(
+                rule,
+                [name],
+                "in"
+            );
+
+            if (line) {
+                lines.push(line);
+            }
+        }
+    }
+
+    return `${lines.join("\n")}\n`;
+}
+
+// ==================================================
+// NFT TABLE CHECK
+// ==================================================
+
+async function nftExists() {
+    try {
+        await execFileAsync("nft", [
+            "list",
+            "table",
+            NFT_FAMILY,
+            NFT_TABLE
+        ]);
+
+        return true;
+    } catch (error) {
+        if (error.code === "ENOENT") {
+            throw new Error("nft command is not installed.");
+        }
+
+        return false;
+    }
+}
+
+// ==================================================
+// APPLY NFT RULES
+// ==================================================
+
+async function applyNftRules() {
+    const [data, interfaceNames] = await Promise.all([
+        readRulesData(),
+        getPhysicalInterfaceNames()
+    ]);
+
+    const exists = await nftExists();
+
+    const ruleset = buildRuleset(
+        data,
+        interfaceNames
+    );
+
+    const script = exists
+        ? `delete table ${NFT_FAMILY} ${NFT_TABLE}\n${ruleset}`
+        : ruleset;
+
+    await fs.mkdir(DATA_DIR, { recursive: true });
+
+    try {
+        await fs.writeFile(TEMP_FILE, script, {
+            encoding: "utf8",
+            mode: 0o600
+        });
+
+        // Validate syntax before applying.
+        await execFileAsync(
+            "nft",
+            ["-c", "-f", TEMP_FILE],
+            {
+                timeout: 15000,
+                maxBuffer: 1024 * 1024
+            }
+        );
+
+        // Apply only after validation succeeds.
+        await execFileAsync(
+            "nft",
+            ["-f", TEMP_FILE],
+            {
+                timeout: 15000,
+                maxBuffer: 1024 * 1024
+            }
+        );
+
+        return {
+            success: true,
+            message: "Firewall rules applied successfully."
+        };
+    } catch (error) {
+        const detail = error.stderr || error.message;
+
+        throw new Error(
+            `Failed to apply nftables rules: ${detail}`
+        );
+    } finally {
+        await fs.rm(TEMP_FILE, {
+            force: true
+        }).catch(() => {});
+    }
+}
+
+// ==================================================
+// READ NFT COUNTERS
+// ==================================================
+
+async function getRuleCounters() {
+    try {
+        const { stdout } = await execFileAsync(
+            "nft",
+            [
+                "-j",
+                "list",
+                "chain",
+                NFT_FAMILY,
+                NFT_TABLE,
+                NFT_CHAIN
+            ],
+            {
+                timeout: 10000,
+                maxBuffer: 1024 * 1024
+            }
+        );
+
+        const result = JSON.parse(stdout);
+        const counters = {};
+
+        for (const item of result.nftables || []) {
+            const rule = item.rule;
+
+            if (!rule) {
+                continue;
+            }
+
+            const comment = rule.comment || "";
+            const match = comment.match(/^netwall:(.+)$/);
+
+            if (!match) {
+                continue;
+            }
+
+            const id = match[1];
+
+            let packets = 0;
+            let bytes = 0;
+
+            for (const expression of rule.expr || []) {
+                if (expression.counter) {
+                    packets += Number(
+                        expression.counter.packets || 0
+                    );
+
+                    bytes += Number(
+                        expression.counter.bytes || 0
+                    );
+                }
+            }
+
+            if (!counters[id]) {
+                counters[id] = {
+                    packets: 0,
+                    bytes: 0
+                };
+            }
+
+            counters[id].packets += packets;
+            counters[id].bytes += bytes;
+        }
+
+        return counters;
+    } catch {
+        return {};
+    }
+}
+
+// ==================================================
+// COMPLETE FIREWALL STATE
+// ==================================================
+
+async function getFirewallState() {
+    const config = await getFirewallConfig();
+    const counters = await getRuleCounters();
+
+    function attachCounters(rules) {
+        return rules.map(rule => ({
+            ...rule,
+            packets: counters[rule.id]?.packets || 0,
+            bytes: counters[rule.id]?.bytes || 0
+        }));
+    }
+
+    const rules = {};
+
+    for (const [name, items] of Object.entries(config.rules)) {
+        rules[name] = attachCounters(items);
+    }
+
+    return {
+        interfaces: config.interfaces,
+        floating: attachCounters(config.floating),
+        rules
+    };
+}
+
+// ==================================================
+// EXPORTS
+// ==================================================
+
 module.exports = {
-    getFirewallRules,
-    addFirewallRule,
-    updateFirewallRule,
-    deleteFirewallRule,
-    toggleFirewallRule,
-    reorderFirewallRules,
-    runFirewallTransaction,
-    readConfig
+    getFirewallConfig,
+    getFirewallState,
+    saveRules,
+    applyNftRules,
+    getRuleCounters
 };

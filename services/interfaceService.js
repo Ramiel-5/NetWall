@@ -45,6 +45,10 @@ function defaultInterfaceConfig() {
             prefix: 64,
             gateway: "",
             acceptRa: false
+        },
+
+        dns: {
+            addresses: []
         }
     };
 }
@@ -217,6 +221,27 @@ function parseAddresses(addresses, family) {
     return null;
 }
 
+// ==========================================
+// DNS READER
+// ==========================================
+
+function parseDnsAddresses(nameservers) {
+    const addresses = nameservers?.addresses;
+
+    if (!Array.isArray(addresses)) {
+        return [];
+    }
+
+    return addresses.filter(address =>
+        typeof address === "string" &&
+        net.isIP(address) !== 0
+    );
+}
+
+// ==========================================
+// PARSE NETPLAN INTERFACE
+// ==========================================
+
 function parseNetplanInterface(name, ethernet, physical, metadata) {
     const defaults = defaultInterfaceConfig();
     const routes = ethernet.routes || [];
@@ -266,6 +291,12 @@ function parseNetplanInterface(name, ethernet, physical, metadata) {
             prefix: ipv6Address?.prefix ?? 64,
             gateway: findDefaultGateway(routes, 6),
             acceptRa: ethernet["accept-ra"] === true
+        },
+
+        dns: {
+            addresses: parseDnsAddresses(
+                ethernet.nameservers
+            )
         }
     };
 }
@@ -405,6 +436,52 @@ function validateIPv6(config = {}) {
     return { type, address, prefix, gateway, acceptRa };
 }
 
+// ==========================================
+// DNS VALIDATION
+// ==========================================
+
+function validateDNS(config = {}) {
+    const addresses = config.addresses ?? [];
+
+    if (!Array.isArray(addresses)) {
+        throw validationError(
+            "DNS addresses must be an array."
+        );
+    }
+
+    const normalized = [];
+
+    for (const value of addresses) {
+        if (typeof value !== "string") {
+            throw validationError("Invalid DNS address.");
+        }
+
+        const address = value.trim();
+
+        // Ignore empty input fields.
+        if (!address) continue;
+
+        if (net.isIP(address) === 0) {
+            throw validationError(
+                `Invalid DNS address: ${address}`
+            );
+        }
+
+        // Prevent duplicate DNS entries.
+        if (!normalized.includes(address)) {
+            normalized.push(address);
+        }
+    }
+
+    return {
+        addresses: normalized
+    };
+}
+
+// ==========================================
+// VALIDATE INTERFACE CONFIGURATION
+// ==========================================
+
 function validateInterfaceConfig(config) {
     if (!config || typeof config !== "object" || Array.isArray(config)) {
         throw validationError("Invalid interface configuration.");
@@ -413,7 +490,9 @@ function validateInterfaceConfig(config) {
     const description = String(config.description || "").trim();
 
     if (description.length > 100) {
-        throw validationError("Description must not exceed 100 characters.");
+        throw validationError(
+            "Description must not exceed 100 characters."
+        );
     }
 
     if (
@@ -423,7 +502,9 @@ function validateInterfaceConfig(config) {
         throw validationError("Invalid interface enabled state.");
     }
 
-    const macAddress = String(config.macAddress || "").trim().toUpperCase();
+    const macAddress = String(config.macAddress || "")
+        .trim()
+        .toUpperCase();
 
     if (
         macAddress &&
@@ -443,8 +524,11 @@ function validateInterfaceConfig(config) {
         enabled: config.enabled ?? true,
         macAddress,
         mtu,
+
         ipv4: validateIPv4(config.ipv4 || {}),
-        ipv6: validateIPv6(config.ipv6 || {})
+        ipv6: validateIPv6(config.ipv6 || {}),
+
+        dns: validateDNS(config.dns || {})
     };
 }
 
@@ -496,17 +580,25 @@ async function saveInterfaceConfig(interfaceName, config) {
 
 async function getPendingInterfaceConfig(interfaceName) {
     const data = await readRawConfig();
+
     return data.pendingInterfaces[interfaceName] || null;
 }
+
+// ==========================================
+// CLEAR PENDING CONFIGURATION
+// ==========================================
 
 async function clearPendingInterfaceConfig(interfaceName) {
     const operation = writeQueue.then(async () => {
         const data = await readRawConfig();
+
         delete data.pendingInterfaces[interfaceName];
+
         await writeRawConfig(data);
     });
 
     writeQueue = operation.catch(() => {});
+
     return operation;
 }
 
