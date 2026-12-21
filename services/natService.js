@@ -3,273 +3,648 @@ const path = require("path");
 const net = require("net");
 const { randomUUID } = require("crypto");
 
-const DATA_DIR = path.join(__dirname, "..", "data");
-const CONFIG_FILE = path.join(DATA_DIR, "nat.json");
+// ==================================================
+// CONFIGURATION
+// ==================================================
 
-const VALID_MODES = [
+const DATA_DIR = path.join(__dirname, "..", "data");
+const NAT_FILE = path.join(DATA_DIR, "nat.json");
+
+const NAT_VERSION = 1;
+
+const OUTBOUND_MODES = [
     "automatic",
     "hybrid",
     "manual",
     "disabled"
 ];
 
+const PROTOCOLS = [
+    "tcp",
+    "udp",
+    "tcp-udp"
+];
+
 let writeQueue = Promise.resolve();
 
-function defaultConfig() {
+// ==================================================
+// DEFAULT CONFIGURATION
+// ==================================================
+
+const DEFAULT_CONFIG = {
+    version: NAT_VERSION,
+
+    wanInterface: "",
+
+    oneToOne: [],
+
+    portForward: [],
+
+    outbound: {
+        mode: "automatic",
+        rules: []
+    }
+};
+
+// ==================================================
+// ERROR HANDLING
+// ==================================================
+
+function createError(
+    message,
+    code = "NAT_ERROR",
+    statusCode = 400
+) {
+    const error = new Error(message);
+
+    error.code = code;
+    error.statusCode = statusCode;
+
+    return error;
+}
+
+// ==================================================
+// VALIDATION
+// ==================================================
+
+function isValidIPv4(value) {
+    return (
+        typeof value === "string" &&
+        net.isIP(value.trim()) === 4
+    );
+}
+
+function isValidIPv4Network(value) {
+    if (typeof value !== "string") {
+        return false;
+    }
+
+    const parts = value.trim().split("/");
+
+    if (parts.length !== 2) {
+        return false;
+    }
+
+    const [address, prefix] = parts;
+
+    if (!isValidIPv4(address)) {
+        return false;
+    }
+
+    if (!/^\d+$/.test(prefix)) {
+        return false;
+    }
+
+    const prefixNumber = Number(prefix);
+
+    return prefixNumber >= 0 && prefixNumber <= 32;
+}
+
+function isValidPort(value) {
+    const port = Number(value);
+
+    return (
+        Number.isInteger(port) &&
+        port >= 1 &&
+        port <= 65535
+    );
+}
+
+function isValidInterface(value) {
+    return (
+        typeof value === "string" &&
+        /^[a-zA-Z0-9_.:-]{1,32}$/.test(value)
+    );
+}
+
+function isValidDescription(value) {
+    return (
+        typeof value === "string" &&
+        value.length <= 255
+    );
+}
+
+// ==================================================
+// NORMALIZATION HELPERS
+// ==================================================
+
+function normalizeString(value, fallback = "") {
+    if (typeof value !== "string") {
+        return fallback;
+    }
+
+    return value.trim();
+}
+
+function normalizeBoolean(value, fallback = true) {
+    return typeof value === "boolean"
+        ? value
+        : fallback;
+}
+
+function normalizeId(value) {
+    if (
+        typeof value === "string" &&
+        value.length > 0 &&
+        value.length <= 100
+    ) {
+        return value;
+    }
+
+    return randomUUID();
+}
+
+function validateInterface(value, fieldName) {
+    const result = normalizeString(value);
+
+    if (!isValidInterface(result)) {
+        throw createError(
+            `${fieldName} không hợp lệ`,
+            "INVALID_NAT_INTERFACE"
+        );
+    }
+
+    return result;
+}
+
+function validateIPv4(value, fieldName) {
+    const result = normalizeString(value);
+
+    if (!isValidIPv4(result)) {
+        throw createError(
+            `${fieldName} phải là địa chỉ IPv4 hợp lệ`,
+            "INVALID_NAT_IP"
+        );
+    }
+
+    return result;
+}
+
+function validateIPv4Network(value, fieldName) {
+    const result = normalizeString(value);
+
+    if (!isValidIPv4Network(result)) {
+        throw createError(
+            `${fieldName} phải là IPv4/CIDR hợp lệ`,
+            "INVALID_NAT_NETWORK"
+        );
+    }
+
+    return result;
+}
+
+function validatePort(value, fieldName) {
+    if (!isValidPort(value)) {
+        throw createError(
+            `${fieldName} phải nằm trong khoảng 1-65535`,
+            "INVALID_NAT_PORT"
+        );
+    }
+
+    return Number(value);
+}
+
+function validateDescription(value) {
+    const description = normalizeString(value);
+
+    if (!isValidDescription(description)) {
+        throw createError(
+            "Description không được vượt quá 255 ký tự",
+            "INVALID_NAT_DESCRIPTION"
+        );
+    }
+
+    return description;
+}
+
+// ==================================================
+// 1:1 NAT
+// ==================================================
+
+function normalizeOneToOneRule(rule = {}) {
+    if (
+        !rule ||
+        typeof rule !== "object" ||
+        Array.isArray(rule)
+    ) {
+        throw createError(
+            "1:1 NAT rule không hợp lệ",
+            "INVALID_NAT_RULE"
+        );
+    }
+
     return {
+        id: normalizeId(rule.id),
+
+        enabled: normalizeBoolean(rule.enabled),
+
+        interface: validateInterface(
+            rule.interface,
+            "Interface"
+        ),
+
+        externalAddress: validateIPv4(
+            rule.externalAddress,
+            "External Address"
+        ),
+
+        internalAddress: validateIPv4(
+            rule.internalAddress,
+            "Internal Address"
+        ),
+
+        description: validateDescription(
+            rule.description
+        )
+    };
+}
+
+// ==================================================
+// PORT FORWARD
+// ==================================================
+
+function normalizePortForwardRule(rule = {}) {
+    if (
+        !rule ||
+        typeof rule !== "object" ||
+        Array.isArray(rule)
+    ) {
+        throw createError(
+            "Port Forward rule không hợp lệ",
+            "INVALID_NAT_RULE"
+        );
+    }
+
+    const externalAddress = normalizeString(
+        rule.externalAddress,
+        "any"
+    );
+
+    if (
+        externalAddress !== "any" &&
+        !isValidIPv4(externalAddress)
+    ) {
+        throw createError(
+            "External Address không hợp lệ",
+            "INVALID_NAT_IP"
+        );
+    }
+
+    return {
+        id: normalizeId(rule.id),
+
+        enabled: normalizeBoolean(rule.enabled),
+
+        interface: validateInterface(
+            rule.interface,
+            "Interface"
+        ),
+
+        protocol: validateProtocol(rule.protocol),
+
+        externalAddress,
+
+        externalPort: validatePort(
+            rule.externalPort,
+            "External Port"
+        ),
+
+        internalAddress: validateIPv4(
+            rule.internalAddress,
+            "Internal Address"
+        ),
+
+        internalPort: validatePort(
+            rule.internalPort,
+            "Internal Port"
+        ),
+
+        description: validateDescription(
+            rule.description
+        )
+    };
+}
+
+// ==================================================
+// OUTBOUND NAT
+// ==================================================
+
+function normalizeTranslationAddress(value) {
+    const address = normalizeString(value);
+
+    if (address === "interface") {
+        return "interface";
+    }
+
+    return validateIPv4(
+        address,
+        "Translation Address"
+    );
+}
+
+function normalizeOutboundRule(rule = {}) {
+    if (
+        !rule ||
+        typeof rule !== "object" ||
+        Array.isArray(rule)
+    ) {
+        throw createError(
+            "Outbound NAT rule không hợp lệ",
+            "INVALID_NAT_RULE"
+        );
+    }
+
+    const source = normalizeString(rule.source);
+
+    let normalizedSource;
+
+    if (source === "any") {
+        normalizedSource = "any";
+    } else if (isValidIPv4(source)) {
+        normalizedSource = `${source}/32`;
+    } else {
+        normalizedSource = validateIPv4Network(
+            source,
+            "Source"
+        );
+    }
+
+    const destination = normalizeString(
+        rule.destination,
+        "any"
+    );
+
+    let normalizedDestination;
+
+    if (destination === "any") {
+        normalizedDestination = "any";
+    } else if (isValidIPv4(destination)) {
+        normalizedDestination = `${destination}/32`;
+    } else {
+        normalizedDestination = validateIPv4Network(
+            destination,
+            "Destination"
+        );
+    }
+
+    return {
+        id: normalizeId(rule.id),
+
+        enabled: normalizeBoolean(rule.enabled),
+
+        interface: validateInterface(
+            rule.interface,
+            "Interface"
+        ),
+
+        source: normalizedSource,
+
+        destination: normalizedDestination,
+
+        translationAddress: normalizeTranslationAddress(
+            rule.translationAddress
+        ),
+
+        description: validateDescription(
+            rule.description
+        )
+    };
+}
+
+function validateProtocol(value) {
+    const protocol = normalizeString(value).toLowerCase();
+
+    if (!PROTOCOLS.includes(protocol)) {
+        throw createError(
+            "Protocol không hợp lệ",
+            "INVALID_NAT_PROTOCOL"
+        );
+    }
+
+    return protocol;
+}
+
+// ==================================================
+// CONFIG NORMALIZATION
+// ==================================================
+
+function normalizeNatConfig(config = {}) {
+    if (
+        !config ||
+        typeof config !== "object" ||
+        Array.isArray(config)
+    ) {
+        throw createError(
+            "NAT configuration không hợp lệ",
+            "INVALID_NAT_CONFIG"
+        );
+    }
+
+    const outboundInput = config.outbound || {};
+
+    if (
+        !outboundInput ||
+        typeof outboundInput !== "object" ||
+        Array.isArray(outboundInput)
+    ) {
+        throw createError(
+            "Outbound NAT configuration không hợp lệ",
+            "INVALID_NAT_CONFIG"
+        );
+    }
+
+    const mode = normalizeString(
+        outboundInput.mode,
+        "automatic"
+    ).toLowerCase();
+
+    if (!OUTBOUND_MODES.includes(mode)) {
+        throw createError(
+            "Outbound NAT mode không hợp lệ",
+            "INVALID_OUTBOUND_MODE"
+        );
+    }
+
+    const wanInterface = normalizeString(
+        config.wanInterface
+    );
+
+    if (
+        wanInterface &&
+        !isValidInterface(wanInterface)
+    ) {
+        throw createError(
+            "WAN interface không hợp lệ",
+            "INVALID_NAT_INTERFACE"
+        );
+    }
+
+    const oneToOne = Array.isArray(config.oneToOne)
+        ? config.oneToOne
+        : [];
+
+    const portForward = Array.isArray(config.portForward)
+        ? config.portForward
+        : [];
+
+    const outboundRules = Array.isArray(outboundInput.rules)
+        ? outboundInput.rules
+        : [];
+
+    return {
+        version: NAT_VERSION,
+
+        wanInterface,
+
+        oneToOne: oneToOne.map(
+            normalizeOneToOneRule
+        ),
+
+        portForward: portForward.map(
+            normalizePortForwardRule
+        ),
+
         outbound: {
-            mode: "automatic",
-            rules: []
+            mode,
+
+            rules: outboundRules.map(
+                normalizeOutboundRule
+            )
         }
     };
 }
 
-async function readNatConfig() {
+// ==================================================
+// FILE OPERATIONS
+// ==================================================
+
+async function ensureDataDirectory() {
+    await fs.mkdir(DATA_DIR, {
+        recursive: true
+    });
+}
+
+async function writeNatConfig(config) {
+    await ensureDataDirectory();
+
+    const normalized = normalizeNatConfig(config);
+
+    const temporaryFile =
+        `${NAT_FILE}.${process.pid}.${randomUUID()}.tmp`;
+
     try {
-        const raw = await fs.readFile(CONFIG_FILE, "utf8");
-        const config = JSON.parse(raw);
-
-        if (
-            !config ||
-            !config.outbound ||
-            !Array.isArray(config.outbound.rules)
-        ) {
-            throw new Error("Invalid nat.json configuration");
-        }
-
-        return {
-            outbound: {
-                mode: VALID_MODES.includes(config.outbound.mode)
-                    ? config.outbound.mode
-                    : "automatic",
-                rules: config.outbound.rules
+        await fs.writeFile(
+            temporaryFile,
+            `${JSON.stringify(normalized, null, 4)}\n`,
+            {
+                encoding: "utf8",
+                mode: 0o600
             }
-        };
+        );
+
+        await fs.rename(
+            temporaryFile,
+            NAT_FILE
+        );
+
+    } catch (error) {
+        await fs.rm(
+            temporaryFile,
+            { force: true }
+        ).catch(() => {});
+
+        throw error;
+    }
+
+    return normalized;
+}
+
+// ==================================================
+// READ CONFIG
+// ==================================================
+
+async function readNatConfig() {
+    await ensureDataDirectory();
+
+    try {
+        const content = await fs.readFile(
+            NAT_FILE,
+            "utf8"
+        );
+
+        const config = JSON.parse(content);
+
+        return normalizeNatConfig(config);
+
     } catch (error) {
         if (error.code === "ENOENT") {
-            return defaultConfig();
+            return writeNatConfig(DEFAULT_CONFIG);
+        }
+
+        if (error instanceof SyntaxError) {
+            throw createError(
+                "File nat.json không chứa JSON hợp lệ",
+                "INVALID_NAT_JSON",
+                500
+            );
         }
 
         throw error;
     }
 }
 
+// ==================================================
+// SAVE CONFIG
+// ==================================================
+
 async function saveNatConfig(config) {
-    const run = async () => {
-        await fs.mkdir(DATA_DIR, { recursive: true });
-
-        const tempFile =
-            `${CONFIG_FILE}.${process.pid}.${randomUUID()}.tmp`;
-
-        try {
-            await fs.writeFile(
-                tempFile,
-                `${JSON.stringify(config, null, 4)}\n`,
-                { mode: 0o600 }
-            );
-
-            await fs.rename(tempFile, CONFIG_FILE);
-        } finally {
-            await fs.rm(tempFile, { force: true }).catch(() => {});
-        }
-    };
-
-    const current = writeQueue.then(run, run);
-    writeQueue = current.catch(() => {});
-
-    return current;
-}
-
-function validIPv4Network(value) {
-    if (typeof value !== "string" || !value) {
-        return false;
-    }
-
-    const parts = value.split("/");
-
-    if (parts.length > 2 || net.isIP(parts[0]) !== 4) {
-        return false;
-    }
-
-    if (parts.length === 1) {
-        return true;
-    }
-
-    if (!/^\d+$/.test(parts[1])) {
-        return false;
-    }
-
-    const prefix = Number(parts[1]);
-
-    return prefix >= 0 && prefix <= 32;
-}
-
-function normalizeRule(data, existing = {}) {
-    return {
-        id: existing.id || data.id || randomUUID(),
-        enabled: data.enabled === undefined
-            ? existing.enabled !== false
-            : data.enabled !== false,
-        source: String(data.source ?? existing.source ?? "").trim(),
-        description: String(
-            data.description ?? existing.description ?? ""
-        ).trim()
-    };
-}
-
-function validateRule(rule) {
-    if (!validIPv4Network(rule.source)) {
-        throw new Error(
-            "Source must be a valid IPv4 address or CIDR."
-        );
-    }
-
-    if (rule.description.length > 200) {
-        throw new Error(
-            "Description must be 200 characters or fewer."
-        );
-    }
-}
-
-function validateNatConfig(config) {
-    if (!config || !config.outbound) {
-        throw new Error("Invalid NAT configuration.");
-    }
-
-    if (!VALID_MODES.includes(config.outbound.mode)) {
-        throw new Error("Invalid Outbound NAT mode.");
-    }
-
-    if (!Array.isArray(config.outbound.rules)) {
-        throw new Error("Outbound NAT rules must be an array.");
-    }
-
-    const ids = new Set();
-
-    config.outbound.rules = config.outbound.rules.map(data => {
-        const rule = normalizeRule(data);
-
-        validateRule(rule);
-
-        if (ids.has(rule.id)) {
-            throw new Error("Duplicate Outbound NAT rule ID.");
-        }
-
-        ids.add(rule.id);
-
-        return rule;
+    const operation = writeQueue.then(async () => {
+        return writeNatConfig(config);
     });
 
-    return config;
+    writeQueue = operation.catch(() => {});
+
+    return operation;
 }
+
+// ==================================================
+// RESET CONFIG
+// ==================================================
+
+async function resetNatConfig() {
+    return saveNatConfig(DEFAULT_CONFIG);
+}
+
+// ==================================================
+// PUBLIC API
+// ==================================================
 
 async function getNatConfig() {
     return readNatConfig();
 }
 
-async function saveFullNatConfig(data) {
-    const config = validateNatConfig({
-        outbound: {
-            mode: String(data?.outbound?.mode || "").toLowerCase(),
-            rules: data?.outbound?.rules
-        }
-    });
-
-    await saveNatConfig(config);
-
-    return config;
-}
-
-async function setOutboundMode(mode) {
-    const config = await readNatConfig();
-
-    config.outbound.mode = String(mode || "").toLowerCase();
-
-    validateNatConfig(config);
-
-    await saveNatConfig(config);
-
-    return config;
-}
-
-async function addOutboundRule(data) {
-    const config = await readNatConfig();
-    const rule = normalizeRule(data);
-
-    validateRule(rule);
-
-    config.outbound.rules.push(rule);
-
-    await saveNatConfig(config);
-
-    return rule;
-}
-
-async function updateOutboundRule(id, data) {
-    const config = await readNatConfig();
-
-    const index = config.outbound.rules.findIndex(
-        item => item.id === id
-    );
-
-    if (index < 0) {
-        throw new Error("Outbound NAT rule not found.");
-    }
-
-    const updated = normalizeRule(data, config.outbound.rules[index]);
-
-    validateRule(updated);
-
-    config.outbound.rules[index] = updated;
-
-    await saveNatConfig(config);
-
-    return updated;
-}
-
-async function deleteOutboundRule(id) {
-    const config = await readNatConfig();
-
-    const previousLength = config.outbound.rules.length;
-
-    config.outbound.rules = config.outbound.rules.filter(
-        item => item.id !== id
-    );
-
-    if (config.outbound.rules.length === previousLength) {
-        throw new Error("Outbound NAT rule not found.");
-    }
-
-    await saveNatConfig(config);
-}
-
-async function toggleOutboundRule(id) {
-    const config = await readNatConfig();
-
-    const rule = config.outbound.rules.find(
-        item => item.id === id
-    );
-
-    if (!rule) {
-        throw new Error("Outbound NAT rule not found.");
-    }
-
-    rule.enabled = rule.enabled === false;
-
-    await saveNatConfig(config);
-
-    return rule;
-}
+// ==================================================
+// EXPORTS
+// ==================================================
 
 module.exports = {
-    getNatConfig,
+    NAT_FILE,
+    DEFAULT_CONFIG,
+    OUTBOUND_MODES,
+    PROTOCOLS,
+
     readNatConfig,
+    getNatConfig,
     saveNatConfig,
-    saveFullNatConfig,
-    validateNatConfig,
-    setOutboundMode,
-    addOutboundRule,
-    updateOutboundRule,
-    deleteOutboundRule,
-    toggleOutboundRule
+    resetNatConfig,
+
+    normalizeNatConfig,
+    normalizeOneToOneRule,
+    normalizePortForwardRule,
+    normalizeOutboundRule,
+
+    isValidIPv4,
+    isValidIPv4Network,
+    isValidPort,
+    isValidInterface
 };

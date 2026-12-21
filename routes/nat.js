@@ -2,15 +2,19 @@ const express = require("express");
 const router = express.Router();
 
 const natService = require("../services/natService");
-const { applyOutboundNAT } = require("../services/natApplyService");
+const natApplyService = require("../services/natApplyService");
+const interfaceService = require("../services/interfaceService");
+
+// ==========================================
+// ERROR HANDLER
+// ==========================================
 
 function sendError(res, error) {
-    console.error("NAT error:", error);
+    console.error("[NetWall NAT]", error);
 
     const status =
-        error.code === "NAT_APPLY_FAILED" ? 500 :
-        /not found/i.test(error.message) ? 404 :
-        error.statusCode || 400;
+        error.statusCode ||
+        (error.code === "NAT_APPLY_FAILED" ? 500 : 400);
 
     res.status(status).json({
         success: false,
@@ -18,113 +22,176 @@ function sendError(res, error) {
     });
 }
 
+// ==========================================
+// GET PHYSICAL INTERFACES
+// ==========================================
+
+async function getAvailableInterfaces() {
+    const interfaces = await interfaceService.getInterfaces();
+
+    return interfaces.map((iface) => ({
+        name: iface.name,
+        macAddress: iface.macAddress,
+        mtu: iface.mtu
+    }));
+}
+
+// ==========================================
+// VALIDATE INTERFACE SELECTIONS
+// ==========================================
+
+function validateInterfaceSelections(config, interfaces) {
+    const available = new Set(
+        interfaces.map((iface) => iface.name)
+    );
+
+    if (
+        config.wanInterface &&
+        !available.has(config.wanInterface)
+    ) {
+        const error = new Error(
+            `WAN interface "${config.wanInterface}" does not exist.`
+        );
+
+        error.statusCode = 400;
+        throw error;
+    }
+
+    const ruleGroups = [
+        config.oneToOne || [],
+        config.portForward || [],
+        config.outbound?.rules || []
+    ];
+
+    for (const rules of ruleGroups) {
+        for (const rule of rules) {
+            if (
+                rule.interface &&
+                !available.has(rule.interface)
+            ) {
+                const error = new Error(
+                    `Interface "${rule.interface}" does not exist.`
+                );
+
+                error.statusCode = 400;
+                throw error;
+            }
+        }
+    }
+}
+
+// ==========================================
+// NAT PAGE
+// ==========================================
+
 router.get("/", async (req, res) => {
     try {
+        const interfaces = await getAvailableInterfaces();
+
         res.render("nat", {
-            activePage: "nat"
+            activePage: "nat",
+            interfaces
         });
     } catch (error) {
-        console.error("Unable to load NAT page:", error);
+        console.error(
+            "[NetWall NAT] Unable to load NAT page:",
+            error
+        );
+
         res.status(500).send("Unable to load NAT page");
     }
 });
 
+// ==========================================
+// GET NAT CONFIGURATION
+// ==========================================
+
 router.get("/data", async (req, res) => {
     try {
-        const config = await natService.getNatConfig();
+        const [config, interfaces] = await Promise.all([
+            natService.readNatConfig(),
+            getAvailableInterfaces()
+        ]);
 
         res.json({
             success: true,
-            config
+            config,
+            interfaces
         });
     } catch (error) {
         sendError(res, error);
     }
 });
 
-router.put("/outbound/mode", async (req, res) => {
+// ==========================================
+// SAVE NAT CONFIGURATION
+// ==========================================
+
+router.put("/data", async (req, res) => {
     try {
-        const config = await natService.setOutboundMode(
-            req.body.mode
-        );
+        const interfaces = await getAvailableInterfaces();
 
-        res.json({
-            success: true,
-            message: "Outbound NAT mode saved.",
-            config
-        });
-    } catch (error) {
-        sendError(res, error);
-    }
-});
-
-router.post("/outbound/rules", async (req, res) => {
-    try {
-        const rule = await natService.addOutboundRule(req.body);
-
-        res.status(201).json({
-            success: true,
-            message: "Outbound NAT rule added.",
-            rule
-        });
-    } catch (error) {
-        sendError(res, error);
-    }
-});
-
-router.put("/outbound/rules/:id", async (req, res) => {
-    try {
-        const rule = await natService.updateOutboundRule(
-            req.params.id,
+        const config = natService.normalizeNatConfig(
             req.body
         );
 
-        res.json({
-            success: true,
-            message: "Outbound NAT rule updated.",
-            rule
-        });
-    } catch (error) {
-        sendError(res, error);
-    }
-});
+        validateInterfaceSelections(
+            config,
+            interfaces
+        );
 
-router.delete("/outbound/rules/:id", async (req, res) => {
-    try {
-        await natService.deleteOutboundRule(req.params.id);
-
-        res.json({
-            success: true,
-            message: "Outbound NAT rule deleted."
-        });
-    } catch (error) {
-        sendError(res, error);
-    }
-});
-
-router.patch("/outbound/rules/:id/toggle", async (req, res) => {
-    try {
-        const rule = await natService.toggleOutboundRule(
-            req.params.id
+        const savedConfig = await natService.saveNatConfig(
+            config
         );
 
         res.json({
             success: true,
-            message: "Outbound NAT rule status updated.",
-            rule
+            message: "NAT configuration saved.",
+            config: savedConfig
         });
     } catch (error) {
         sendError(res, error);
     }
 });
 
+// ==========================================
+// APPLY NAT CONFIGURATION
+// ==========================================
+
 router.post("/apply", async (req, res) => {
     try {
-        const result = await applyOutboundNAT();
+        const config = await natService.readNatConfig();
+        const interfaces = await getAvailableInterfaces();
+
+        validateInterfaceSelections(
+            config,
+            interfaces
+        );
+
+        const result = await natApplyService.applyNat();
 
         res.json({
             success: true,
-            message: result.message
+            message: result?.message ||
+                "NAT configuration applied successfully."
+        });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+// ==========================================
+// RESET NAT CONFIGURATION
+// ==========================================
+
+router.post("/reset", async (req, res) => {
+    try {
+        const config = await natService.resetNatConfig();
+
+        res.json({
+            success: true,
+            message: "NAT configuration reset.",
+            config
         });
     } catch (error) {
         sendError(res, error);
