@@ -1,114 +1,174 @@
 const express = require("express");
 const router = express.Router();
 
+// ==========================================
+// SERVICES
+// ==========================================
+
 const {
+    getInterfaces,
     getInterfaceConfig,
-    saveInterfaceConfig,
+    saveInterfaceConfig
+} = require("../services/interfaceService");
+
+const {
     applyNetplan
 } = require("../services/interfaceConfigService");
 
-const { readAssignments } = require("../services/interfaceService");
+// ==========================================
+// HELPERS
+// ==========================================
 
-// --------------------------------------------------
-// Helpers
-// --------------------------------------------------
+function sendError(res, error) {
+    console.error("Interface Configuration Error:", error);
 
-async function getAssignments() {
-    const data = await readAssignments();
-
-    const assignments = Array.isArray(data)
-        ? data
-        : data?.interfaces;
-
-    if (!Array.isArray(assignments)) {
-        throw new Error("Invalid interface assignments");
-    }
-
-    return assignments;
+    return res.status(error.statusCode || 500).json({
+        success: false,
+        error: error.message
+    });
 }
 
-// --------------------------------------------------
-// Get interface configuration API
-// --------------------------------------------------
+// ==========================================
+// GET ALL INTERFACES
+// ==========================================
 
-router.get("/api/:id", async (req, res) => {
+router.get("/api", async (req, res) => {
     try {
-        const config = await getInterfaceConfig(req.params.id);
+        const interfaces = await getInterfaces();
 
         res.json({
             success: true,
+            interfaces
+        });
+
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+// ==========================================
+// GET INTERFACE CONFIGURATION
+// ==========================================
+
+router.get("/api/:name", async (req, res) => {
+    try {
+        const interfaceName = req.params.name;
+
+        const config = await getInterfaceConfig(interfaceName);
+
+        res.json({
+            success: true,
+            interface: interfaceName,
             config
         });
 
     } catch (error) {
-        console.error("Get interface config error:", error);
-
-        res.status(400).json({
-            success: false,
-            error: error.message
-        });
+        sendError(res, error);
     }
 });
 
-// --------------------------------------------------
-// Save and Apply API
-// --------------------------------------------------
+// ==========================================
+// SAVE INTERFACE CONFIGURATION
+// ==========================================
 
-router.put("/api/:id", async (req, res) => {
+router.put("/api/:name", async (req, res) => {
     try {
-        const id = req.params.id;
+        const interfaceName = req.params.name;
 
-        // Save YAML
-        const saved = await saveInterfaceConfig(id, req.body);
-
-        // Apply Netplan
-        const applied = await applyNetplan();
+        const saved = await saveInterfaceConfig(
+            interfaceName,
+            req.body
+        );
 
         res.json({
             success: true,
-            message: "Configuration saved and applied successfully",
-            saved,
-            applied
+            message: "Interface configuration saved successfully.",
+            interface: interfaceName,
+            config: saved
         });
 
     } catch (error) {
-        console.error("Save and apply error:", error);
-
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        sendError(res, error);
     }
 });
 
-// --------------------------------------------------
-// Interface configuration page
-// --------------------------------------------------
+// ==========================================
+// APPLY INTERFACE CONFIGURATION
+// ==========================================
 
-router.get("/:id", async (req, res) => {
+router.post("/api/:name/apply", async (req, res) => {
     try {
-        const id = req.params.id;
-        const assignments = await getAssignments();
+        const interfaceName = req.params.name;
 
-        const interfaceItem = assignments.find(
-            item => item.id === id
+        // Confirmation is mandatory.
+        if (req.body.confirmed !== true) {
+            return res.status(400).json({
+                success: false,
+                error: "Confirmation is required before applying network configuration."
+            });
+        }
+
+        // Verify that the interface exists.
+        await getInterfaceConfig(interfaceName);
+
+        // Apply the saved NetWall configuration.
+        const result = await applyNetplan(interfaceName);
+
+        res.json({
+            success: true,
+            message: "Network configuration applied successfully.",
+            interface: interfaceName,
+            result
+        });
+
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+// ==========================================
+// INTERFACE CONFIGURATION PAGE
+// ==========================================
+
+router.get("/:name", async (req, res) => {
+    try {
+        const interfaceName = req.params.name;
+
+        const interfaces = await getInterfaces();
+
+        const interfaceItem = interfaces.find(
+            item => item.name === interfaceName
         );
 
         if (!interfaceItem) {
-            return res.status(404).send("Interface not found");
+            return res.status(404).send(
+                "Network interface not found."
+            );
         }
+
+        const config = await getInterfaceConfig(interfaceName);
 
         res.render("interface-config", {
             activePage: "interfaces",
-            interfaces: assignments.filter(item => item.nic),
-            interfaceItem
+            interfaces,
+            interfaceItem,
+            config
         });
 
     } catch (error) {
-        console.error("Render interface config error:", error);
+        console.error(
+            "Render interface configuration error:",
+            error
+        );
 
-        res.status(500).send(error.message);
+        res.status(error.statusCode || 500).send(
+            error.message
+        );
     }
 });
+
+// ==========================================
+// EXPORTS
+// ==========================================
 
 module.exports = router;

@@ -1,7 +1,9 @@
 // ==========================================
 // DEFINITION
 // ==========================================
+
 require("dotenv").config();
+
 const express = require("express");
 const app = express();
 
@@ -11,11 +13,6 @@ const PORT = 80;
 // DEPENDENCIES
 // ==========================================
 
-const session = require("express-session");
-const SQLiteStore = require("better-sqlite3-session-store")(session);
-const Database = require("better-sqlite3");
-
-const os = require("os");
 const path = require("path");
 
 const { execFile } = require("child_process");
@@ -32,24 +29,8 @@ const {
 } = require("./services/natApplyService");
 
 const {
-    requireAuth
-} = require("./services/authLoginService");
-
-const {
     readNatConfig
 } = require("./services/natService");
-
-const {
-    readAssignments
-} = require("./services/interfaceService");
-
-// ==========================================
-// DATABASE
-// ==========================================
-
-const dbPath = path.join(__dirname, "database", "users.db");
-
-const db = new Database(dbPath);
 
 // ==========================================
 // ROUTERS
@@ -62,63 +43,35 @@ const firewallRouter = require("./routes/firewall");
 const arpRouter = require("./routes/arp");
 const interfaceConfigRoutes = require("./routes/interfaceConfig");
 const natRouter = require("./routes/nat");
-const authRouter = require("./routes/auth");
 const packetCaptureRouter = require("./routes/packetCapture");
+
 // ==========================================
 // EXPRESS CONFIGURATION
 // ==========================================
 
 app.set("view engine", "ejs");
-app.set("views", path.join(__dirname, "views"));
+
+app.set(
+    "views",
+    path.join(__dirname, "views")
+);
 
 app.use(express.json());
-app.use(express.urlencoded({ extended: false }));
 
-app.use(express.static(path.join(__dirname, "src")));
+app.use(
+    express.urlencoded({
+        extended: false
+    })
+);
 
-// ==========================================
-// SESSION CONFIGURATION
-// ==========================================
-
-const sessionSecret = process.env.SESSION_SECRET;
-
-if (!sessionSecret) {
-    throw new Error(
-        "SESSION_SECRET is not configured. Set it before starting NetWall."
-    );
-}
-
-app.use(session({
-    store: new SQLiteStore({
-        client: db,
-        expired: {
-            clear: true,
-            intervalMs: 15 * 60 * 1000
-        }
-    }),
-
-    secret: sessionSecret,
-
-    resave: false,
-    saveUninitialized: false,
-
-    cookie: {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 30 * 60 * 1000
-    }
-}));
+app.use(
+    express.static(
+        path.join(__dirname, "src")
+    )
+);
 
 // ==========================================
-// AUTHENTICATION ROUTES
-// ==========================================
-
-// Login and Logout do not require authentication.
-app.use("/", authRouter);
-
-// ==========================================
-// PROTECTED ROUTES
+// ROUTES
 // ==========================================
 
 const routers = [
@@ -130,16 +83,11 @@ const routers = [
     ["/arp", arpRouter],
     ["/nat", natRouter],
     ["/packet-capture", packetCaptureRouter]
-
 ];
 
 for (const [route, router] of routers) {
 
-    console.log(`Checking route: ${route}`);
-
-    if (typeof requireAuth !== "function") {
-        throw new Error("requireAuth is not a function");
-    }
+    console.log(`Registering route: ${route}`);
 
     if (typeof router !== "function") {
         throw new Error(
@@ -147,7 +95,7 @@ for (const [route, router] of routers) {
         );
     }
 
-    app.use(route, requireAuth, router);
+    app.use(route, router);
 }
 
 // ==========================================
@@ -160,56 +108,28 @@ function sleep(ms) {
 
 async function isNetworkReady() {
 
-    const assignments = await readAssignments();
+    try {
 
-    const interfaces = assignments.interfaces || [];
+        const { stdout } = await execFileAsync(
+            "ip",
+            ["-j", "-4", "route", "show", "default"]
+        );
 
-    const internalInterfaces = interfaces.filter(
-        item =>
-            ["LAN", "OPT"].includes(item.role) &&
-            item.nic
-    );
+        const routes = JSON.parse(stdout);
 
-    if (internalInterfaces.length === 0) {
+        return routes.some(route =>
+            route.dev
+        );
+
+    } catch (error) {
+
+        console.error(
+            "Unable to check network:",
+            error.message
+        );
+
         return false;
     }
-
-    for (const item of internalInterfaces) {
-
-        try {
-
-            const { stdout } = await execFileAsync(
-                "ip",
-                ["-j", "-4", "address", "show", "dev", item.nic]
-            );
-
-            const result = JSON.parse(stdout);
-
-            const hasIPv4 = result.some(iface =>
-                (iface.addr_info || []).some(address =>
-                    address.family === "inet" &&
-                    address.scope === "global" &&
-                    address.local &&
-                    !address.local.startsWith("169.254.")
-                )
-            );
-
-            if (!hasIPv4) {
-                return false;
-            }
-
-        } catch (error) {
-
-            console.error(
-                `Unable to check interface ${item.nic}:`,
-                error.message
-            );
-
-            return false;
-        }
-    }
-
-    return true;
 }
 
 // ==========================================
@@ -226,13 +146,20 @@ async function initializeNAT() {
 
         if (mode === "disabled") {
 
-            console.log("Outbound NAT is disabled.");
+            console.log(
+                "Outbound NAT is disabled."
+            );
 
             return;
         }
 
-        console.log(`Outbound NAT mode: ${mode}`);
-        console.log("Waiting for network interfaces...");
+        console.log(
+            `Outbound NAT mode: ${mode}`
+        );
+
+        console.log(
+            "Waiting for network interfaces..."
+        );
 
         let ready = false;
 
@@ -254,17 +181,21 @@ async function initializeNAT() {
         if (!ready) {
 
             console.error(
-                "Network interfaces are not ready. NAT was not applied."
+                "Network is not ready. NAT was not applied."
             );
 
             return;
         }
 
-        console.log("Network is ready. Applying Outbound NAT...");
+        console.log(
+            "Network is ready. Applying Outbound NAT..."
+        );
 
         await applyOutboundNAT();
 
-        console.log("Outbound NAT applied successfully.");
+        console.log(
+            "Outbound NAT applied successfully."
+        );
 
     } catch (error) {
 
