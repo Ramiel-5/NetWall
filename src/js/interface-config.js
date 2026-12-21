@@ -1,55 +1,64 @@
 document.addEventListener("DOMContentLoaded", () => {
     const form = document.getElementById("interface-config-form");
+    const tabs = document.querySelectorAll(".interface-tab");
 
     if (!form) return;
 
-    const interfaceId = form.dataset.interfaceId;
+    // ==========================================
+    // ELEMENTS
+    // ==========================================
 
-    // General fields
-    const enabledInput = document.getElementById("enabled");
-    const descriptionInput = document.getElementById("description");
-    const macInput = document.getElementById("mac");
-    const mtuInput = document.getElementById("mtu");
+    const applyButton = document.getElementById("apply-button");
 
-    // IPv4 fields
-    const ipv4Type = document.getElementById("ipv4Type");
-    const ipv4ConfigOptions = document.getElementById("ipv4-config-options");
-    const ipv4StaticFields = document.getElementById("static-ipv4-fields");
-    const ipv4DhcpInfo = document.getElementById("dhcp-ipv4-info");
-    const ipv4Address = document.getElementById("ipv4Address");
-    const ipv4Prefix = document.getElementById("ipv4Prefix");
+    const confirmModal = document.getElementById("apply-confirm-modal");
+    const cancelApplyButton = document.getElementById("cancel-apply-button");
+    const confirmApplyButton = document.getElementById("confirm-apply-button");
 
-    // IPv6 fields
-    const ipv6Type = document.getElementById("ipv6Type");
-    const ipv6ConfigOptions = document.getElementById("ipv6-config-options");
-    const ipv6StaticFields = document.getElementById("static-ipv6-fields");
-    const ipv6DhcpInfo = document.getElementById("dhcp-ipv6-info");
-    const ipv6Address = document.getElementById("ipv6Address");
-    const ipv6Prefix = document.getElementById("ipv6Prefix");
-    const acceptRa = document.getElementById("acceptRa");
+    const resultModal = document.getElementById("apply-result-modal");
+    const countdownElement = document.getElementById("apply-countdown");
+    const rejectApplyButton = document.getElementById("reject-apply-button");
+    const keepApplyButton = document.getElementById("keep-apply-button");
 
-    // Actions
-    const saveApplyButton = document.getElementById("save-apply-button");
-    const status = document.getElementById("interface-config-status");
+    const statusElement = document.getElementById("interface-config-status");
 
-    // --------------------------------------------------
-    // Status message
-    // --------------------------------------------------
+    // ==========================================
+    // FORM FIELDS
+    // ==========================================
 
-    function showStatus(message, type = "") {
-        status.textContent = message;
-        status.className = "status-message";
+    const fields = {
+        enabled: document.getElementById("enabled"),
+        description: document.getElementById("description"),
+        macAddress: document.getElementById("macAddress"),
+        mtu: document.getElementById("mtu"),
 
-        if (type) {
-            status.classList.add(type);
-        }
-    }
+        ipv4Type: document.getElementById("ipv4Type"),
+        ipv4Address: document.getElementById("ipv4Address"),
+        ipv4Prefix: document.getElementById("ipv4Prefix"),
+        ipv4Gateway: document.getElementById("ipv4Gateway"),
 
-    // --------------------------------------------------
-    // API request
-    // --------------------------------------------------
+        ipv6Type: document.getElementById("ipv6Type"),
+        ipv6Address: document.getElementById("ipv6Address"),
+        ipv6Prefix: document.getElementById("ipv6Prefix"),
+        ipv6Gateway: document.getElementById("ipv6Gateway"),
+        acceptRa: document.getElementById("acceptRa")
+    };
 
-    async function apiRequest(url, options = {}) {
+    // ==========================================
+    // STATE
+    // ==========================================
+
+    let currentInterface = form.dataset.interfaceName || "";
+    let isDirty = false;
+    let applying = false;
+
+    let countdownTimer = null;
+    let remainingSeconds = 120;
+
+    // ==========================================
+    // API HELPER
+    // ==========================================
+
+    async function api(url, options = {}) {
         const response = await fetch(url, {
             ...options,
             headers: {
@@ -63,192 +72,503 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             data = await response.json();
         } catch {
-            throw new Error("Invalid server response");
+            throw new Error("Invalid server response.");
         }
 
         if (!response.ok || data.success === false) {
-            throw new Error(data.error || "Request failed");
+            throw new Error(
+                data.message ||
+                data.error ||
+                `Request failed (${response.status})`
+            );
         }
 
         return data;
     }
 
-    // --------------------------------------------------
-    // IPv4 display
-    // --------------------------------------------------
+    // ==========================================
+    // STATUS
+    // ==========================================
+
+    function setStatus(message, type = "info") {
+        if (!statusElement) return;
+
+        statusElement.textContent = message;
+        statusElement.className = `interface-settings-status ${type}`;
+    }
+
+    // ==========================================
+    // MODAL
+    // ==========================================
+
+    function showModal(modal) {
+        if (!modal) return;
+
+        modal.hidden = false;
+        modal.classList.add("active");
+    }
+
+    function hideModal(modal) {
+        if (!modal) return;
+
+        modal.hidden = true;
+        modal.classList.remove("active");
+    }
+
+    // ==========================================
+    // TYPE FIELD VISIBILITY
+    // ==========================================
 
     function updateIPv4Fields() {
-        const type = ipv4Type.value;
+        const type = fields.ipv4Type?.value;
 
-        ipv4ConfigOptions.hidden = type === "none";
-        ipv4StaticFields.hidden = type !== "static";
-        ipv4DhcpInfo.hidden = type !== "dhcp";
-    }
+        const container = document.getElementById(
+            "static-ipv4-fields"
+        );
 
-    // --------------------------------------------------
-    // IPv6 display
-    // --------------------------------------------------
-
-    function updateIPv6Fields() {
-        const type = ipv6Type.value;
-
-        ipv6ConfigOptions.hidden = type === "none";
-        ipv6StaticFields.hidden = type !== "static";
-        ipv6DhcpInfo.hidden = type !== "dhcp";
-    }
-
-    // --------------------------------------------------
-    // Load configuration
-    // --------------------------------------------------
-
-    async function loadConfiguration() {
-        try {
-            showStatus("Loading interface configuration...");
-
-            const data = await apiRequest(
-                `/interface-config/api/${encodeURIComponent(interfaceId)}`
-            );
-
-            const config = data.config;
-
-            if (!config) {
-                throw new Error("Configuration not found");
-            }
-
-            // General
-            enabledInput.checked = config.enabled ?? true;
-            descriptionInput.value =
-                config.description ?? config.name ?? "";
-
-            macInput.value = config.mac ?? "";
-            mtuInput.value = config.mtu ?? 1500;
-
-            // IPv4
-            const ipv4 = config.ipv4 || {};
-
-            ipv4Type.value = ipv4.type ?? "none";
-            ipv4Address.value = ipv4.address ?? "";
-            ipv4Prefix.value = ipv4.prefix ?? "";
-
-            // IPv6
-            const ipv6 = config.ipv6 || {};
-
-            ipv6Type.value = ipv6.type ?? "none";
-            ipv6Address.value = ipv6.address ?? "";
-            ipv6Prefix.value = ipv6.prefix ?? "";
-            acceptRa.checked = ipv6.acceptRa === true;
-
-            // Update visibility after loading
-            updateIPv4Fields();
-            updateIPv6Fields();
-
-            if (config.configured === false) {
-                showStatus(
-                    "No NetWall configuration file exists for this interface.",
-                    "info"
-                );
-            } else {
-                showStatus("");
-            }
-
-        } catch (error) {
-            console.error("Load configuration error:", error);
-            showStatus(error.message, "error");
+        if (container) {
+            container.hidden = type !== "static";
         }
     }
 
-    // --------------------------------------------------
-    // Collect form data
-    // --------------------------------------------------
+    function updateIPv6Fields() {
+        const type = fields.ipv6Type?.value;
 
-    function getFormData() {
+        const container = document.getElementById(
+            "static-ipv6-fields"
+        );
+
+        if (container) {
+            container.hidden = type !== "static";
+        }
+    }
+
+    // ==========================================
+    // POPULATE FORM
+    // ==========================================
+
+    function setValue(element, value) {
+        if (!element) return;
+
+        if (element.type === "checkbox") {
+            element.checked = Boolean(value);
+        } else {
+            element.value = value ?? "";
+        }
+    }
+
+    function populateForm(name, config) {
+        if (!config) {
+            throw new Error("Interface configuration is missing.");
+        }
+
+        const ipv4 = config.ipv4 || {};
+        const ipv6 = config.ipv6 || {};
+
+        setValue(fields.enabled, config.enabled);
+        setValue(fields.description, config.description);
+        setValue(fields.macAddress, config.macAddress);
+        setValue(fields.mtu, config.mtu ?? 1500);
+
+        setValue(fields.ipv4Type, ipv4.type || "none");
+        setValue(fields.ipv4Address, ipv4.address);
+        setValue(fields.ipv4Prefix, ipv4.prefix ?? 24);
+        setValue(fields.ipv4Gateway, ipv4.gateway);
+
+        setValue(fields.ipv6Type, ipv6.type || "none");
+        setValue(fields.ipv6Address, ipv6.address);
+        setValue(fields.ipv6Prefix, ipv6.prefix ?? 64);
+        setValue(fields.ipv6Gateway, ipv6.gateway);
+        setValue(fields.acceptRa, ipv6.acceptRa);
+
+        currentInterface = name;
+        form.dataset.interfaceName = name;
+
+        const wrapper = document.getElementById(
+            "interface-configuration"
+        );
+
+        if (wrapper) {
+            wrapper.dataset.interfaceName = name;
+        }
+
+        const heading = document.getElementById(
+            "selected-interface-name"
+        );
+
+        if (heading) {
+            heading.textContent = name;
+        }
+
+        const confirmName = document.getElementById(
+            "confirm-interface-name"
+        );
+
+        if (confirmName) {
+            confirmName.textContent = name;
+        }
+
+        tabs.forEach(tab => {
+            const selected =
+                tab.dataset.interfaceName === name;
+
+            tab.classList.toggle("active", selected);
+            tab.setAttribute("aria-pressed", String(selected));
+        });
+
+        updateIPv4Fields();
+        updateIPv6Fields();
+
+        isDirty = false;
+    }
+
+    // ==========================================
+    // LOAD INTERFACE
+    // ==========================================
+
+    async function loadInterface(name) {
+        if (!name || applying) return;
+
+        try {
+            setStatus(`Loading ${name}...`);
+
+            const data = await api(
+                `/interfaces/api/${encodeURIComponent(name)}`
+            );
+
+            populateForm(name, data.config);
+
+            setStatus(`${name} configuration loaded.`, "success");
+
+        } catch (error) {
+            console.error("Load interface failed:", error);
+
+            setStatus(error.message, "error");
+        }
+    }
+
+    // ==========================================
+    // INTERFACE TABS
+    // ==========================================
+
+    tabs.forEach(tab => {
+        tab.addEventListener("click", async () => {
+            const name = tab.dataset.interfaceName;
+
+            if (!name || name === currentInterface) return;
+            if (applying) return;
+
+            if (isDirty) {
+                const confirmed = window.confirm(
+                    "You have unsaved changes. Discard them and switch interface?"
+                );
+
+                if (!confirmed) return;
+            }
+
+            await loadInterface(name);
+        });
+    });
+
+    // ==========================================
+    // TRACK CHANGES
+    // ==========================================
+
+    form.addEventListener("input", () => {
+        isDirty = true;
+    });
+
+    form.addEventListener("change", () => {
+        isDirty = true;
+
+        updateIPv4Fields();
+        updateIPv6Fields();
+    });
+
+    // ==========================================
+    // BUILD CONFIGURATION
+    // ==========================================
+
+    function buildPayload() {
         return {
-            enabled: enabledInput.checked,
+            enabled: fields.enabled?.checked ?? true,
 
-            description: descriptionInput.value.trim(),
+            description: fields.description?.value.trim() || "",
 
-            mac: macInput.value.trim(),
+            macAddress: fields.macAddress?.value.trim() || "",
 
-            mtu: Number(mtuInput.value),
+            mtu: Number(fields.mtu?.value || 1500),
 
             ipv4: {
-                type: ipv4Type.value,
+                type: fields.ipv4Type?.value || "none",
 
-                address: ipv4Type.value === "static"
-                    ? ipv4Address.value.trim()
-                    : "",
+                address: fields.ipv4Address?.value.trim() || "",
 
-                prefix: ipv4Type.value === "static"
-                    ? ipv4Prefix.value
-                    : ""
+                prefix: Number(fields.ipv4Prefix?.value || 24),
+
+                gateway: fields.ipv4Gateway?.value.trim() || ""
             },
 
             ipv6: {
-                type: ipv6Type.value,
+                type: fields.ipv6Type?.value || "none",
 
-                address: ipv6Type.value === "static"
-                    ? ipv6Address.value.trim()
-                    : "",
+                address: fields.ipv6Address?.value.trim() || "",
 
-                prefix: ipv6Type.value === "static"
-                    ? ipv6Prefix.value
-                    : "",
+                prefix: Number(fields.ipv6Prefix?.value || 64),
 
-                acceptRa: acceptRa.checked
+                gateway: fields.ipv6Gateway?.value.trim() || "",
+
+                acceptRa: fields.acceptRa?.checked ?? false
             }
         };
     }
 
-    // --------------------------------------------------
-    // Save & Apply
-    // --------------------------------------------------
+    // ==========================================
+    // APPLY BUTTON
+    // ==========================================
 
-    async function saveAndApply(event) {
-        event.preventDefault();
+    applyButton?.addEventListener("click", () => {
+        if (!currentInterface) {
+            setStatus("No interface selected.", "error");
+            return;
+        }
+
+        if (applying) return;
+
+        const confirmName = document.getElementById(
+            "confirm-interface-name"
+        );
+
+        if (confirmName) {
+            confirmName.textContent = currentInterface;
+        }
+
+        showModal(confirmModal);
+    });
+
+    cancelApplyButton?.addEventListener("click", () => {
+        hideModal(confirmModal);
+    });
+
+    // ==========================================
+    // SAVE AND APPLY
+    // ==========================================
+
+    confirmApplyButton?.addEventListener("click", async () => {
+        if (!currentInterface || applying) return;
+
+        applying = true;
+        confirmApplyButton.disabled = true;
+
+        const interfaceName = currentInterface;
 
         try {
-            saveApplyButton.disabled = true;
-            showStatus("Saving and applying configuration...");
+            hideModal(confirmModal);
 
-            const config = getFormData();
+            setStatus(
+                `Saving ${interfaceName} configuration...`
+            );
 
-            const data = await apiRequest(
-                `/interface-config/api/${encodeURIComponent(interfaceId)}`,
+            // 1. Save configuration
+
+            const payload = buildPayload();
+
+            await api(
+                `/interfaces/api/${encodeURIComponent(interfaceName)}`,
                 {
                     method: "PUT",
-                    body: JSON.stringify(config)
+                    body: JSON.stringify(payload)
                 }
             );
 
-            showStatus(
-                data.message || "Configuration saved and applied successfully.",
+            isDirty = false;
+
+            // 2. Apply Netplan
+
+            setStatus("Applying Netplan configuration...");
+
+            const result = await api(
+                `/interfaces/api/${encodeURIComponent(interfaceName)}/apply`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({
+                        confirmed: true
+                    })
+                }
+            );
+
+            const applyResult = result.result || result;
+
+            if (applyResult.pendingConfirmation) {
+                remainingSeconds = Number(
+                    applyResult.timeout || 120
+                );
+
+                showApplyResult();
+
+            } else {
+                setStatus(
+                    `${interfaceName} configuration applied successfully.`,
+                    "success"
+                );
+            }
+
+        } catch (error) {
+            console.error("Apply failed:", error);
+
+            setStatus(
+                `Apply failed: ${error.message}`,
+                "error"
+            );
+
+        } finally {
+            applying = false;
+            confirmApplyButton.disabled = false;
+        }
+    });
+
+    // ==========================================
+    // APPLY RESULT
+    // ==========================================
+
+    function showApplyResult() {
+        showModal(resultModal);
+
+        updateCountdown();
+
+        clearInterval(countdownTimer);
+
+        countdownTimer = setInterval(() => {
+            remainingSeconds--;
+
+            updateCountdown();
+
+            if (remainingSeconds <= 0) {
+                clearInterval(countdownTimer);
+
+                setStatus(
+                    "Confirmation time expired. Netplan should roll back automatically.",
+                    "error"
+                );
+
+                hideModal(resultModal);
+            }
+        }, 1000);
+    }
+
+    function updateCountdown() {
+        if (!countdownElement) return;
+
+        countdownElement.textContent = Math.max(
+            0,
+            remainingSeconds
+        );
+    }
+
+    // ==========================================
+    // KEEP CONFIGURATION
+    // ==========================================
+
+    keepApplyButton?.addEventListener("click", async () => {
+        try {
+            keepApplyButton.disabled = true;
+
+            await api("/interfaces/api/apply/confirm", {
+                method: "POST",
+                body: JSON.stringify({})
+            });
+
+            clearInterval(countdownTimer);
+
+            hideModal(resultModal);
+
+            setStatus(
+                "Network configuration confirmed.",
                 "success"
             );
 
         } catch (error) {
-            console.error("Save configuration error:", error);
-            showStatus(error.message, "error");
+            console.error("Confirmation failed:", error);
+
+            setStatus(
+                `Confirmation failed: ${error.message}`,
+                "error"
+            );
 
         } finally {
-            saveApplyButton.disabled = false;
+            keepApplyButton.disabled = false;
+        }
+    });
+
+    // ==========================================
+    // REJECT CONFIGURATION
+    // ==========================================
+
+    rejectApplyButton?.addEventListener("click", async () => {
+        try {
+            rejectApplyButton.disabled = true;
+
+            await api("/interfaces/api/apply/reject", {
+                method: "POST",
+                body: JSON.stringify({})
+            });
+
+            clearInterval(countdownTimer);
+
+            hideModal(resultModal);
+
+            setStatus(
+                "Rollback requested.",
+                "error"
+            );
+
+        } catch (error) {
+            console.error("Rollback failed:", error);
+
+            setStatus(
+                `Rollback failed: ${error.message}`,
+                "error"
+            );
+
+        } finally {
+            rejectApplyButton.disabled = false;
+        }
+    });
+
+    // ==========================================
+    // CHECK APPLY STATUS
+    // ==========================================
+
+    async function checkApplyStatus() {
+        try {
+            const data = await api(
+                "/interfaces/api/apply/status"
+            );
+
+            const status = data.status;
+
+            if (status?.pending) {
+                remainingSeconds = Number(
+                    status.timeout || 120
+                );
+
+                showApplyResult();
+            }
+
+        } catch (error) {
+            console.error(
+                "Could not check apply status:",
+                error
+            );
         }
     }
 
-    // --------------------------------------------------
-    // Event listeners
-    // --------------------------------------------------
-
-    ipv4Type.addEventListener("change", updateIPv4Fields);
-    ipv6Type.addEventListener("change", updateIPv6Fields);
-
-    form.addEventListener("submit", saveAndApply);
-
-    // --------------------------------------------------
-    // Initial load
-    // --------------------------------------------------
+    // ==========================================
+    // INITIALIZATION
+    // ==========================================
 
     updateIPv4Fields();
     updateIPv6Fields();
 
-    loadConfiguration();
+    checkApplyStatus();
 });

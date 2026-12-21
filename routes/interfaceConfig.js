@@ -1,10 +1,6 @@
 const express = require("express");
 const router = express.Router();
 
-// ==========================================
-// SERVICES
-// ==========================================
-
 const {
     getInterfaces,
     getInterfaceConfig,
@@ -12,11 +8,14 @@ const {
 } = require("../services/interfaceService");
 
 const {
-    applyNetplan
+    applyNetplan,
+    confirmNetplan,
+    rejectNetplan,
+    getApplyStatus
 } = require("../services/interfaceConfigService");
 
 // ==========================================
-// HELPERS
+// ERROR HANDLER
 // ==========================================
 
 function sendError(res, error) {
@@ -29,7 +28,7 @@ function sendError(res, error) {
 }
 
 // ==========================================
-// GET ALL INTERFACES
+// GET PHYSICAL INTERFACES
 // ==========================================
 
 router.get("/api", async (req, res) => {
@@ -39,6 +38,55 @@ router.get("/api", async (req, res) => {
         res.json({
             success: true,
             interfaces
+        });
+
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+// ==========================================
+// APPLY STATUS
+// ==========================================
+
+router.get("/api/apply/status", (req, res) => {
+    res.json({
+        success: true,
+        ...getApplyStatus()
+    });
+});
+
+// ==========================================
+// CONFIRM APPLY
+// ==========================================
+
+router.post("/api/apply/confirm", async (req, res) => {
+    try {
+        const result = await confirmNetplan();
+
+        res.json({
+            success: true,
+            message: "Network configuration confirmed.",
+            result
+        });
+
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+// ==========================================
+// REJECT APPLY / ROLLBACK
+// ==========================================
+
+router.post("/api/apply/reject", async (req, res) => {
+    try {
+        const result = await rejectNetplan();
+
+        res.json({
+            success: true,
+            message: "Previous network configuration restored.",
+            result
         });
 
     } catch (error) {
@@ -100,7 +148,7 @@ router.post("/api/:name/apply", async (req, res) => {
     try {
         const interfaceName = req.params.name;
 
-        // Confirmation is mandatory.
+        // First confirmation from the Apply confirmation form.
         if (req.body.confirmed !== true) {
             return res.status(400).json({
                 success: false,
@@ -108,15 +156,13 @@ router.post("/api/:name/apply", async (req, res) => {
             });
         }
 
-        // Verify that the interface exists.
+        // Ensure the interface exists and configuration can be read.
         await getInterfaceConfig(interfaceName);
 
-        // Apply the saved NetWall configuration.
         const result = await applyNetplan(interfaceName);
 
         res.json({
             success: true,
-            message: "Network configuration applied successfully.",
             interface: interfaceName,
             result
         });
@@ -127,7 +173,7 @@ router.post("/api/:name/apply", async (req, res) => {
 });
 
 // ==========================================
-// INTERFACE CONFIGURATION PAGE
+// RENDER INTERFACE CONFIGURATION PAGE
 // ==========================================
 
 router.get("/:name", async (req, res) => {
@@ -161,14 +207,8 @@ router.get("/:name", async (req, res) => {
             error
         );
 
-        res.status(error.statusCode || 500).send(
-            error.message
-        );
+        res.status(error.statusCode || 500).send(error.message);
     }
 });
-
-// ==========================================
-// EXPORTS
-// ==========================================
 
 module.exports = router;
