@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Logs - NetWall</title>
+
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/log.css">
+</head>
+
+<body>
+
+    <%- include("partials/sidebar", { activePage: "log" }) %>
+
+    <main class="main-content">
+
+        <header class="page-header">
+            <div>
+                <h1>Logs</h1>
+                <p>Firewall and system event logs</p>
+            </div>
+
+            <div class="log-controls">
+                <button id="pause-button" class="secondary-button">
+                    Pause
+                </button>
+
+                <button id="refresh-button" class="primary-button">
+                    Refresh
+                </button>
+            </div>
+        </header>
+
+        <!-- LOG TABS -->
+
+        <section class="log-tabs">
+
+            <button class="log-tab active" data-tab="overview">
+                Overview
+            </button>
+
+            <button class="log-tab" data-tab="firewall">
+                Firewall
+            </button>
+
+            <button class="log-tab" data-tab="system">
+                System
+            </button>
+
+        </section>
+
+        <!-- FILTERS -->
+
+        <section class="log-filter-panel">
+
+            <div class="filter-group">
+                <label for="search-input">Search</label>
+
+                <input
+                    type="text"
+                    id="search-input"
+                    placeholder="Search logs..."
+                >
+            </div>
+
+            <div class="filter-group" id="action-filter-group">
+
+                <label for="action-filter">Action</label>
+
+                <select id="action-filter">
+                    <option value="">All actions</option>
+                    <option value="pass">Pass</option>
+                    <option value="block">Block</option>
+                    <option value="reject">Reject</option>
+                </select>
+
+            </div>
+
+            <div class="filter-group" id="severity-filter-group">
+
+                <label for="severity-filter">Severity</label>
+
+                <select id="severity-filter">
+                    <option value="">All severities</option>
+                    <option value="emerg">Emergency</option>
+                    <option value="alert">Alert</option>
+                    <option value="crit">Critical</option>
+                    <option value="err">Error</option>
+                    <option value="warning">Warning</option>
+                    <option value="notice">Notice</option>
+                    <option value="info">Info</option>
+                    <option value="debug">Debug</option>
+                </select>
+
+            </div>
+
+            <div class="filter-group">
+
+                <label for="limit-filter">Entries</label>
+
+                <select id="limit-filter">
+                    <option value="50">50</option>
+                    <option value="100" selected>100</option>
+                    <option value="250">250</option>
+                    <option value="500">500</option>
+                </select>
+
+            </div>
+
+            <button id="clear-filter-button" class="secondary-button">
+                Clear Filters
+            </button>
+
+        </section>
+
+        <!-- LOG STATUS -->
+
+        <section class="log-status">
+
+            <div>
+                <span class="status-indicator"></span>
+                <span id="log-status-text">Live</span>
+            </div>
+
+            <div>
+                Total displayed:
+                <strong id="log-count">0</strong>
+            </div>
+
+            <div>
+                Last updated:
+                <strong id="last-updated">-</strong>
+            </div>
+
+        </section>
+
+        <!-- LOG TABLE -->
+
+        <section class="log-table-container">
+
+            <table class="log-table">
+
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Type</th>
+                        <th>Severity</th>
+                        <th>Interface</th>
+                        <th>Source</th>
+                        <th>Destination</th>
+                        <th>Protocol</th>
+                        <th>Action</th>
+                        <th>Message</th>
+                    </tr>
+                </thead>
+
+                <tbody id="log-table-body">
+
+                    <tr>
+                        <td colspan="9" class="empty-log">
+                            Loading logs...
+                        </td>
+                    </tr>
+
+                </tbody>
+
+            </table>
+
+        </section>
+
+        <!-- PAGINATION -->
+
+        <section class="log-pagination">
+
+            <button id="previous-button" disabled>
+                Previous
+            </button>
+
+            <span id="page-info">
+                Page 1
+            </span>
+
+            <button id="next-button" disabled>
+                Next
+            </button>
+
+        </section>
+
+    </main>
+
+    <script src="/js/log.js"></script>
+
+</body>
+</html>

@@ -741,11 +741,12 @@ function buildNftRule(rule, interfaceNames, direction) {
         expressions.push(`th dport ${rule.destinationPort}`);
     }
 
-    if (rule.log) {
-        expressions.push(
-            `log prefix ${nftQuote(`NetWall ${rule.id} `)}`
-        );
-    }
+    // Always log packets.
+    const action = rule.action.toUpperCase();
+
+    expressions.push(
+        `log prefix ${nftQuote(`NETWALL: ACTION=${action} RULE=${rule.id} `)}`
+    );
 
     expressions.push("counter");
 
@@ -761,51 +762,6 @@ function buildNftRule(rule, interfaceNames, direction) {
 
     return `add rule ${NFT_FAMILY} ${NFT_TABLE} ${NFT_CHAIN} ${expressions.join(" ")} comment ${nftQuote(`netwall:${rule.id}`)}`;
 }
-
-// ==================================================
-// BUILD FLOATING RULES
-// ==================================================
-
-function buildFloatingRules(rule) {
-    if (!rule.enabled) {
-        return [];
-    }
-
-    const lines = [];
-
-    if (
-        rule.direction === "in" ||
-        rule.direction === "any"
-    ) {
-        const line = buildNftRule(
-            rule,
-            rule.interfaces,
-            "in"
-        );
-
-        if (line) {
-            lines.push(line);
-        }
-    }
-
-    if (
-        rule.direction === "out" ||
-        rule.direction === "any"
-    ) {
-        const line = buildNftRule(
-            rule,
-            rule.interfaces,
-            "out"
-        );
-
-        if (line) {
-            lines.push(line);
-        }
-    }
-
-    return lines;
-}
-
 // ==================================================
 // BUILD COMPLETE RULESET
 // ==================================================
