@@ -14,34 +14,20 @@ const {
     getApplyStatus
 } = require("../services/interfaceConfigService");
 
-// --------------------------------------------------
-// Helpers
-// --------------------------------------------------
+// ==========================================
+// HELPERS
+// ==========================================
 
-async function getPhysicalInterfaceNames() {
-    const result = await getInterfaces();
+async function getPhysicalInterfaces() {
+    const interfaces = await getInterfaces();
 
-    if (!Array.isArray(result)) {
-        return [];
-    }
-
-    return result
-        .map(item => {
-            if (typeof item === "string") {
-                return item;
-            }
-
-            return item?.name || item?.interface || item?.device;
-        })
-        .filter(Boolean);
-}
-
-function isValidInterfaceName(name, interfaces) {
-    return interfaces.includes(name);
+    return interfaces.map(item =>
+        typeof item === "string" ? item : item.name
+    ).filter(Boolean);
 }
 
 function sendError(res, error) {
-    console.error("[Interface Route]", error);
+    console.error("[Interfaces]", error);
 
     res.status(error.statusCode || 500).json({
         success: false,
@@ -49,45 +35,45 @@ function sendError(res, error) {
     });
 }
 
-// --------------------------------------------------
-// Main Interfaces Page
+// ==========================================
+// MAIN PAGE
 // GET /interfaces
-// --------------------------------------------------
+// ==========================================
 
 router.get("/", async (req, res) => {
     try {
-        const interfaces = await getPhysicalInterfaceNames();
+        const physicalInterfaces = await getPhysicalInterfaces();
 
-        const selectedInterface = interfaces[0] || null;
+        const selectedInterface = physicalInterfaces[0] || null;
 
-        let config = null;
-
-        if (selectedInterface) {
-            config = await getInterfaceConfig(selectedInterface);
-        }
+        const config = selectedInterface
+            ? await getInterfaceConfig(selectedInterface)
+            : null;
 
         res.render("interface", {
             activePage: "interfaces",
-            interfaces,
+            interfaces: physicalInterfaces,
             selectedInterface,
             config
         });
 
     } catch (error) {
-        console.error("Failed to render Interfaces page:", error);
+        console.error("[Interfaces Page]", error);
 
-        res.status(500).send("Unable to load Interfaces page");
+        res.status(500).send(
+            "Unable to load Interfaces page."
+        );
     }
 });
 
-// --------------------------------------------------
-// API: List Physical Interfaces
+// ==========================================
+// LIST INTERFACES
 // GET /interfaces/api
-// --------------------------------------------------
+// ==========================================
 
 router.get("/api", async (req, res) => {
     try {
-        const interfaces = await getPhysicalInterfaceNames();
+        const interfaces = await getPhysicalInterfaces();
 
         res.json({
             success: true,
@@ -99,10 +85,10 @@ router.get("/api", async (req, res) => {
     }
 });
 
-// --------------------------------------------------
-// API: Apply Status
+// ==========================================
+// APPLY STATUS
 // GET /interfaces/api/apply/status
-// --------------------------------------------------
+// ==========================================
 
 router.get("/api/apply/status", (req, res) => {
     try {
@@ -116,10 +102,10 @@ router.get("/api/apply/status", (req, res) => {
     }
 });
 
-// --------------------------------------------------
-// API: Confirm Netplan Apply
+// ==========================================
+// CONFIRM APPLY
 // POST /interfaces/api/apply/confirm
-// --------------------------------------------------
+// ==========================================
 
 router.post("/api/apply/confirm", async (req, res) => {
     try {
@@ -135,10 +121,10 @@ router.post("/api/apply/confirm", async (req, res) => {
     }
 });
 
-// --------------------------------------------------
-// API: Reject Netplan Apply
+// ==========================================
+// REJECT APPLY
 // POST /interfaces/api/apply/reject
-// --------------------------------------------------
+// ==========================================
 
 router.post("/api/apply/reject", async (req, res) => {
     try {
@@ -154,21 +140,21 @@ router.post("/api/apply/reject", async (req, res) => {
     }
 });
 
-// --------------------------------------------------
-// API: Get Interface Configuration
+// ==========================================
+// GET INTERFACE CONFIG
 // GET /interfaces/api/:name
-// --------------------------------------------------
+// ==========================================
 
 router.get("/api/:name", async (req, res) => {
     try {
         const { name } = req.params;
 
-        const interfaces = await getPhysicalInterfaceNames();
+        const interfaces = await getPhysicalInterfaces();
 
-        if (!isValidInterfaceName(name, interfaces)) {
+        if (!interfaces.includes(name)) {
             return res.status(404).json({
                 success: false,
-                message: "Physical interface not found"
+                message: "Physical interface not found."
             });
         }
 
@@ -185,29 +171,33 @@ router.get("/api/:name", async (req, res) => {
     }
 });
 
-// --------------------------------------------------
-// API: Save Interface Configuration
+// ==========================================
+// SAVE PENDING CONFIG
 // PUT /interfaces/api/:name
-// --------------------------------------------------
+// ==========================================
 
 router.put("/api/:name", async (req, res) => {
     try {
         const { name } = req.params;
 
-        const interfaces = await getPhysicalInterfaceNames();
+        const interfaces = await getPhysicalInterfaces();
 
-        if (!isValidInterfaceName(name, interfaces)) {
+        if (!interfaces.includes(name)) {
             return res.status(404).json({
                 success: false,
-                message: "Physical interface not found"
+                message: "Physical interface not found."
             });
         }
 
-        await saveInterfaceConfig(name, req.body);
+        const config = await saveInterfaceConfig(
+            name,
+            req.body
+        );
 
         res.json({
             success: true,
-            message: "Interface configuration saved"
+            message: "Interface configuration saved.",
+            config
         });
 
     } catch (error) {
@@ -215,28 +205,28 @@ router.put("/api/:name", async (req, res) => {
     }
 });
 
-// --------------------------------------------------
-// API: Apply Interface Configuration
+// ==========================================
+// APPLY CONFIG
 // POST /interfaces/api/:name/apply
-// --------------------------------------------------
+// ==========================================
 
 router.post("/api/:name/apply", async (req, res) => {
     try {
         const { name } = req.params;
 
-        const interfaces = await getPhysicalInterfaceNames();
+        const interfaces = await getPhysicalInterfaces();
 
-        if (!isValidInterfaceName(name, interfaces)) {
+        if (!interfaces.includes(name)) {
             return res.status(404).json({
                 success: false,
-                message: "Physical interface not found"
+                message: "Physical interface not found."
             });
         }
 
         if (req.body.confirmed !== true) {
             return res.status(400).json({
                 success: false,
-                message: "Apply confirmation is required"
+                message: "Apply confirmation is required."
             });
         }
 

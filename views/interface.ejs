@@ -3,9 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Interfaces - NetWall</title>
-
     <link rel="stylesheet" href="/css/style.css">
 </head>
 
@@ -23,397 +21,287 @@
     </header>
 
     <!-- Interface Navigation -->
-
     <nav class="interface-tabs" id="interface-tabs">
-
         <% if (interfaces && interfaces.length > 0) { %>
-
             <% interfaces.forEach(name => { %>
-
                 <button
                     type="button"
                     class="interface-tab <%= name === selectedInterface ? 'active' : '' %>"
                     data-interface-name="<%= name %>"
-                    aria-pressed="<%= name === selectedInterface ? 'true' : 'false' %>"
-                >
+                    aria-pressed="<%= name === selectedInterface ? 'true' : 'false' %>">
                     <%= name %>
                 </button>
-
             <% }) %>
-
         <% } else { %>
-
             <p class="interface-empty">
                 No physical network interfaces detected.
             </p>
-
         <% } %>
-
     </nav>
 
     <!-- Interface Configuration -->
-
     <section
         id="interface-configuration"
-        data-interface-name="<%= selectedInterface || '' %>"
-    >
+        data-interface-name="<%= selectedInterface || '' %>">
 
         <% if (selectedInterface && config) { %>
 
-        <div class="interface-config-heading">
-            <h2 id="selected-interface-name">
-                <%= selectedInterface %>
-            </h2>
-        </div>
-
-        <form
-            id="interface-config-form"
-            data-interface-name="<%= selectedInterface %>"
-            novalidate
-        >
-
-            <!-- GENERAL -->
-
-            <section class="config-container">
-
-                <div class="config-header">
-                    General Configuration
-                </div>
-
-                <div class="config-row">
-
-                    <label class="config-label">
-                        Enable Interface
-                    </label>
-
-                    <div class="config-field">
-                        <label class="checkbox-label">
-                            <input
-                                type="checkbox"
-                                id="enabled"
-                                name="enabled"
-                                <%= config.enabled !== false ? "checked" : "" %>
-                            >
-                            Enable this interface
-                        </label>
-                    </div>
-
-                </div>
-
-                <div class="config-row">
-
-                    <label for="description" class="config-label">
-                        Description
-                    </label>
-
-                    <div class="config-field">
-                        <input
-                            type="text"
-                            id="description"
-                            name="description"
-                            maxlength="40"
-                            value="<%= config.description || '' %>"
-                            placeholder="Enter interface description"
-                        >
-                    </div>
-
-                </div>
-
-                <div class="config-row">
-
-                    <label for="macAddress" class="config-label">
-                        MAC Address
-                    </label>
-
-                    <div class="config-field">
-                        <input
-                            type="text"
-                            id="macAddress"
-                            name="macAddress"
-                            value="<%= config.macAddress || '' %>"
-                            placeholder="00:11:22:33:44:55"
-                        >
-                    </div>
-
-                </div>
-
-                <div class="config-row">
-
-                    <label for="mtu" class="config-label">
-                        MTU
-                    </label>
-
-                    <div class="config-field">
-                        <input
-                            type="number"
-                            id="mtu"
-                            name="mtu"
-                            min="68"
-                            max="65535"
-                            value="<%= config.mtu ?? 1500 %>"
-                        >
-                    </div>
-
-                </div>
-
-            </section>
-
-            <!-- IPv4 -->
-
-            <section class="config-container">
-
-                <div class="config-header">
-                    IPv4 Configuration
-                </div>
-
-                <div class="config-row">
-
-                    <label for="ipv4Type" class="config-label">
-                        Configuration Type
-                    </label>
-
-                    <div class="config-field">
-                        <select id="ipv4Type" name="ipv4Type">
-
-                            <option
-                                value="none"
-                                <%= config.ipv4.type === "none" ? "selected" : "" %>
-                            >
-                                None
-                            </option>
-
-                            <option
-                                value="static"
-                                <%= config.ipv4.type === "static" ? "selected" : "" %>
-                            >
-                                Static IPv4
-                            </option>
-
-                            <option
-                                value="dhcp"
-                                <%= config.ipv4.type === "dhcp" ? "selected" : "" %>
-                            >
-                                DHCP
-                            </option>
-
-                        </select>
-                    </div>
-
-                </div>
-
-                <div
-                    id="static-ipv4-fields"
-                    <%= config.ipv4.type === "static" ? "" : "hidden" %>
-                >
-
-                    <div class="config-row">
-
-                        <label for="ipv4Address" class="config-label">
-                            IPv4 Address
-                        </label>
-
-                        <div class="config-field">
-                            <input
-                                type="text"
-                                id="ipv4Address"
-                                name="ipv4Address"
-                                placeholder="192.168.10.1"
-                                value="<%= config.ipv4.address || '' %>"
-                            >
-                        </div>
-
-                    </div>
-
-                    <div class="config-row">
-
-                        <label for="ipv4Prefix" class="config-label">
-                            Prefix Length
-                        </label>
-
-                        <div class="config-field">
-                            <input
-                                type="number"
-                                id="ipv4Prefix"
-                                name="ipv4Prefix"
-                                min="0"
-                                max="32"
-                                value="<%= config.ipv4.prefix ?? 24 %>"
-                            >
-                        </div>
-
-                    </div>
-
-                    <div class="config-row">
-
-                        <label for="ipv4Gateway" class="config-label">
-                            IPv4 Gateway
-                        </label>
-
-                        <div class="config-field">
-                            <input
-                                type="text"
-                                id="ipv4Gateway"
-                                name="ipv4Gateway"
-                                placeholder="192.168.10.254"
-                                value="<%= config.ipv4.gateway || '' %>"
-                            >
-                        </div>
-
-                    </div>
-
-                </div>
-
-            </section>
-
-            <!-- IPv6 -->
-
-            <section class="config-container">
-
-                <div class="config-header">
-                    IPv6 Configuration
-                </div>
-
-                <div class="config-row">
-
-                    <label for="ipv6Type" class="config-label">
-                        Configuration Type
-                    </label>
-
-                    <div class="config-field">
-                        <select id="ipv6Type" name="ipv6Type">
-
-                            <option
-                                value="none"
-                                <%= config.ipv6.type === "none" ? "selected" : "" %>
-                            >
-                                None
-                            </option>
-
-                            <option
-                                value="static"
-                                <%= config.ipv6.type === "static" ? "selected" : "" %>
-                            >
-                                Static IPv6
-                            </option>
-
-                            <option
-                                value="dhcp6"
-                                <%= config.ipv6.type === "dhcp6" ? "selected" : "" %>
-                            >
-                                DHCPv6
-                            </option>
-
-                        </select>
-                    </div>
-
-                </div>
-
-                <div
-                    id="static-ipv6-fields"
-                    <%= config.ipv6.type === "static" ? "" : "hidden" %>
-                >
-
-                    <div class="config-row">
-
-                        <label for="ipv6Address" class="config-label">
-                            IPv6 Address
-                        </label>
-
-                        <div class="config-field">
-                            <input
-                                type="text"
-                                id="ipv6Address"
-                                name="ipv6Address"
-                                placeholder="2001:db8::1"
-                                value="<%= config.ipv6.address || '' %>"
-                            >
-                        </div>
-
-                    </div>
-
-                    <div class="config-row">
-
-                        <label for="ipv6Prefix" class="config-label">
-                            Prefix Length
-                        </label>
-
-                        <div class="config-field">
-                            <input
-                                type="number"
-                                id="ipv6Prefix"
-                                name="ipv6Prefix"
-                                min="0"
-                                max="128"
-                                value="<%= config.ipv6.prefix ?? 64 %>"
-                            >
-                        </div>
-
-                    </div>
-
-                    <div class="config-row">
-
-                        <label for="ipv6Gateway" class="config-label">
-                            IPv6 Gateway
-                        </label>
-
-                        <div class="config-field">
-                            <input
-                                type="text"
-                                id="ipv6Gateway"
-                                name="ipv6Gateway"
-                                placeholder="2001:db8::ffff"
-                                value="<%= config.ipv6.gateway || '' %>"
-                            >
-                        </div>
-
-                    </div>
-
-                </div>
-
-                <div class="config-row">
-
-                    <label for="acceptRa" class="config-label">
-                        Router Advertisement
-                    </label>
-
-                    <div class="config-field">
-                        <label class="checkbox-label">
-                            <input
-                                type="checkbox"
-                                id="acceptRa"
-                                name="acceptRa"
-                                <%= config.ipv6.acceptRa === true ? "checked" : "" %>
-                            >
-                            Accept Router Advertisements
-                        </label>
-                    </div>
-
-                </div>
-
-            </section>
-
-            <!-- ACTIONS -->
-
-            <div class="config-actions">
-
-                <button
-                    type="button"
-                    id="apply-button"
-                    class="config-save-button"
-                >
-                    Apply Changes
-                </button>
-
+            <div class="interface-config-heading">
+                <h2 id="selected-interface-name"><%= selectedInterface %></h2>
             </div>
 
-            <p
-                id="interface-config-status"
-                class="interface-settings-status"
-                role="status"
-                aria-live="polite"
-            ></p>
+            <form
+                id="interface-config-form"
+                data-interface-name="<%= selectedInterface %>"
+                novalidate>
 
-        </form>
+                <!-- GENERAL -->
+                <section class="config-container">
+                    <div class="config-header">General Configuration</div>
+
+                    <div class="config-row">
+                        <label class="config-label">Enable Interface</label>
+                        <div class="config-field">
+                            <label class="checkbox-label">
+                                <input
+                                    type="checkbox"
+                                    id="enabled"
+                                    name="enabled"
+                                    <%= config.enabled !== false ? "checked" : "" %>>
+                                Enable this interface
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="config-row">
+                        <label for="description" class="config-label">
+                            Description
+                        </label>
+                        <div class="config-field">
+                            <input
+                                type="text"
+                                id="description"
+                                name="description"
+                                maxlength="40"
+                                value="<%= config.description || '' %>"
+                                placeholder="Enter interface description">
+                        </div>
+                    </div>
+
+                    <div class="config-row">
+                        <label for="macAddress" class="config-label">
+                            MAC Address
+                        </label>
+                        <div class="config-field">
+                            <input
+                                type="text"
+                                id="macAddress"
+                                name="macAddress"
+                                value="<%= config.macAddress || '' %>"
+                                placeholder="00:11:22:33:44:55">
+                        </div>
+                    </div>
+
+                    <div class="config-row">
+                        <label for="mtu" class="config-label">MTU</label>
+                        <div class="config-field">
+                            <input
+                                type="number"
+                                id="mtu"
+                                name="mtu"
+                                min="68"
+                                max="65535"
+                                value="<%= config.mtu ?? 1500 %>">
+                        </div>
+                    </div>
+                </section>
+
+                <!-- IPv4 -->
+                <section class="config-container">
+                    <div class="config-header">IPv4 Configuration</div>
+
+                    <div class="config-row">
+                        <label for="ipv4Type" class="config-label">
+                            Configuration Type
+                        </label>
+                        <div class="config-field">
+                            <select id="ipv4Type" name="ipv4Type">
+                                <option value="none"
+                                    <%= config.ipv4.type === "none" ? "selected" : "" %>>
+                                    None
+                                </option>
+
+                                <option value="static"
+                                    <%= config.ipv4.type === "static" ? "selected" : "" %>>
+                                    Static IPv4
+                                </option>
+
+                                <option value="dhcp"
+                                    <%= config.ipv4.type === "dhcp" ? "selected" : "" %>>
+                                    DHCP
+                                </option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="static-ipv4-fields"
+                        <%= config.ipv4.type === "static" ? "" : "hidden" %>>
+
+                        <div class="config-row">
+                            <label for="ipv4Address" class="config-label">
+                                IPv4 Address
+                            </label>
+                            <div class="config-field">
+                                <input
+                                    type="text"
+                                    id="ipv4Address"
+                                    name="ipv4Address"
+                                    placeholder="192.168.10.1"
+                                    value="<%= config.ipv4.address || '' %>">
+                            </div>
+                        </div>
+
+                        <div class="config-row">
+                            <label for="ipv4Prefix" class="config-label">
+                                Prefix Length
+                            </label>
+                            <div class="config-field">
+                                <input
+                                    type="number"
+                                    id="ipv4Prefix"
+                                    name="ipv4Prefix"
+                                    min="0"
+                                    max="32"
+                                    value="<%= config.ipv4.prefix ?? 24 %>">
+                            </div>
+                        </div>
+
+                        <div class="config-row">
+                            <label for="ipv4Gateway" class="config-label">
+                                IPv4 Gateway
+                            </label>
+                            <div class="config-field">
+                                <input
+                                    type="text"
+                                    id="ipv4Gateway"
+                                    name="ipv4Gateway"
+                                    placeholder="192.168.10.254"
+                                    value="<%= config.ipv4.gateway || '' %>">
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- IPv6 -->
+                <section class="config-container">
+                    <div class="config-header">IPv6 Configuration</div>
+
+                    <div class="config-row">
+                        <label for="ipv6Type" class="config-label">
+                            Configuration Type
+                        </label>
+                        <div class="config-field">
+                            <select id="ipv6Type" name="ipv6Type">
+                                <option value="none"
+                                    <%= config.ipv6.type === "none" ? "selected" : "" %>>
+                                    None
+                                </option>
+
+                                <option value="static"
+                                    <%= config.ipv6.type === "static" ? "selected" : "" %>>
+                                    Static IPv6
+                                </option>
+
+                                <option value="dhcp6"
+                                    <%= config.ipv6.type === "dhcp6" ? "selected" : "" %>>
+                                    DHCPv6
+                                </option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="static-ipv6-fields"
+                        <%= config.ipv6.type === "static" ? "" : "hidden" %>>
+
+                        <div class="config-row">
+                            <label for="ipv6Address" class="config-label">
+                                IPv6 Address
+                            </label>
+                            <div class="config-field">
+                                <input
+                                    type="text"
+                                    id="ipv6Address"
+                                    name="ipv6Address"
+                                    placeholder="2001:db8::1"
+                                    value="<%= config.ipv6.address || '' %>">
+                            </div>
+                        </div>
+
+                        <div class="config-row">
+                            <label for="ipv6Prefix" class="config-label">
+                                Prefix Length
+                            </label>
+                            <div class="config-field">
+                                <input
+                                    type="number"
+                                    id="ipv6Prefix"
+                                    name="ipv6Prefix"
+                                    min="0"
+                                    max="128"
+                                    value="<%= config.ipv6.prefix ?? 64 %>">
+                            </div>
+                        </div>
+
+                        <div class="config-row">
+                            <label for="ipv6Gateway" class="config-label">
+                                IPv6 Gateway
+                            </label>
+                            <div class="config-field">
+                                <input
+                                    type="text"
+                                    id="ipv6Gateway"
+                                    name="ipv6Gateway"
+                                    placeholder="2001:db8::ffff"
+                                    value="<%= config.ipv6.gateway || '' %>">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="config-row">
+                        <label for="acceptRa" class="config-label">
+                            Router Advertisement
+                        </label>
+                        <div class="config-field">
+                            <label class="checkbox-label">
+                                <input
+                                    type="checkbox"
+                                    id="acceptRa"
+                                    name="acceptRa"
+                                    <%= config.ipv6.acceptRa === true ? "checked" : "" %>>
+                                Accept Router Advertisements
+                            </label>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ACTIONS -->
+                <div class="config-actions">
+                    <button
+                        type="button"
+                        id="apply-button"
+                        class="config-save-button">
+                        Apply Changes
+                    </button>
+                </div>
+
+                <p
+                    id="interface-config-status"
+                    class="interface-settings-status"
+                    role="status"
+                    aria-live="polite">
+                </p>
+
+            </form>
 
         <% } else { %>
 
@@ -422,75 +310,59 @@
             </div>
 
         <% } %>
-
     </section>
 
     <!-- APPLY CONFIRMATION MODAL -->
-
     <div id="apply-confirm-modal" class="modal" hidden>
-
         <div class="modal-content">
-
             <h2>Confirm Network Configuration</h2>
 
-            <p>
-                You are about to apply network configuration for:
-            </p>
+            <p>You are about to apply network configuration for:</p>
 
             <strong id="confirm-interface-name">
                 <%= selectedInterface || "" %>
             </strong>
 
             <p class="warning-text">
-                Applying network changes may interrupt your
-                current connection to NetWall.
+                Applying network changes may interrupt your current
+                connection to NetWall.
             </p>
 
             <p>
-                Make sure you have console access or another
-                way to access this system.
+                Make sure you have console access or another way to
+                access this system.
             </p>
 
             <div class="modal-actions">
-
                 <button
                     type="button"
                     id="cancel-apply-button"
-                    class="config-back-button"
-                >
+                    class="config-back-button">
                     Cancel
                 </button>
 
                 <button
                     type="button"
                     id="confirm-apply-button"
-                    class="config-save-button"
-                >
+                    class="config-save-button">
                     Confirm and Apply
                 </button>
-
             </div>
-
         </div>
-
     </div>
 
     <!-- KEEP / ROLLBACK MODAL -->
-
     <div id="apply-result-modal" class="modal" hidden>
-
         <div class="modal-content">
-
             <h2>Confirm Applied Configuration</h2>
 
             <p>
-                The new network configuration has been
-                temporarily applied.
+                The new network configuration has been temporarily applied.
             </p>
 
             <p class="warning-text">
-                Confirm that your network connection is still
-                working. Otherwise, reject the configuration.
+                Confirm that your network connection is still working.
+                Otherwise, reject the configuration.
             </p>
 
             <p>
@@ -500,27 +372,21 @@
             </p>
 
             <div class="modal-actions">
-
                 <button
                     type="button"
                     id="reject-apply-button"
-                    class="config-back-button"
-                >
+                    class="config-back-button">
                     Reject and Rollback
                 </button>
 
                 <button
                     type="button"
                     id="keep-apply-button"
-                    class="config-save-button"
-                >
+                    class="config-save-button">
                     Keep Configuration
                 </button>
-
             </div>
-
         </div>
-
     </div>
 
 </main>

@@ -50,6 +50,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let currentInterface = form.dataset.interfaceName || "";
     let isDirty = false;
     let applying = false;
+    let pendingConfirmation = false;
 
     let countdownTimer = null;
     let remainingSeconds = 120;
@@ -72,7 +73,9 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             data = await response.json();
         } catch {
-            throw new Error("Invalid server response.");
+            throw new Error(
+                `Invalid server response (${response.status}).`
+            );
         }
 
         if (!response.ok || data.success === false) {
@@ -94,7 +97,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!statusElement) return;
 
         statusElement.textContent = message;
-        statusElement.className = `interface-settings-status ${type}`;
+        statusElement.className =
+            `interface-settings-status ${type}`;
     }
 
     // ==========================================
@@ -116,30 +120,26 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ==========================================
-    // TYPE FIELD VISIBILITY
+    // FIELD VISIBILITY
     // ==========================================
 
     function updateIPv4Fields() {
-        const type = fields.ipv4Type?.value;
-
         const container = document.getElementById(
             "static-ipv4-fields"
         );
 
         if (container) {
-            container.hidden = type !== "static";
+            container.hidden = fields.ipv4Type?.value !== "static";
         }
     }
 
     function updateIPv6Fields() {
-        const type = fields.ipv6Type?.value;
-
         const container = document.getElementById(
             "static-ipv6-fields"
         );
 
         if (container) {
-            container.hidden = type !== "static";
+            container.hidden = fields.ipv6Type?.value !== "static";
         }
     }
 
@@ -227,7 +227,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==========================================
 
     async function loadInterface(name) {
-        if (!name || applying) return;
+        if (!name || applying || pendingConfirmation) return;
 
         try {
             setStatus(`Loading ${name}...`);
@@ -242,7 +242,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
         } catch (error) {
             console.error("Load interface failed:", error);
-
             setStatus(error.message, "error");
         }
     }
@@ -256,7 +255,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const name = tab.dataset.interfaceName;
 
             if (!name || name === currentInterface) return;
-            if (applying) return;
+            if (applying || pendingConfirmation) return;
 
             if (isDirty) {
                 const confirmed = window.confirm(
@@ -301,23 +300,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
             ipv4: {
                 type: fields.ipv4Type?.value || "none",
-
                 address: fields.ipv4Address?.value.trim() || "",
-
                 prefix: Number(fields.ipv4Prefix?.value || 24),
-
                 gateway: fields.ipv4Gateway?.value.trim() || ""
             },
 
             ipv6: {
                 type: fields.ipv6Type?.value || "none",
-
                 address: fields.ipv6Address?.value.trim() || "",
-
                 prefix: Number(fields.ipv6Prefix?.value || 64),
-
                 gateway: fields.ipv6Gateway?.value.trim() || "",
-
                 acceptRa: fields.acceptRa?.checked ?? false
             }
         };
@@ -333,7 +325,7 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        if (applying) return;
+        if (applying || pendingConfirmation) return;
 
         const confirmName = document.getElementById(
             "confirm-interface-name"
@@ -355,7 +347,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==========================================
 
     confirmApplyButton?.addEventListener("click", async () => {
-        if (!currentInterface || applying) return;
+        if (!currentInterface || applying || pendingConfirmation) return;
 
         applying = true;
         confirmApplyButton.disabled = true;
@@ -365,11 +357,9 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             hideModal(confirmModal);
 
-            setStatus(
-                `Saving ${interfaceName} configuration...`
-            );
+            setStatus(`Saving ${interfaceName} configuration...`);
 
-            // 1. Save configuration
+            // 1. Save pending configuration
 
             const payload = buildPayload();
 
@@ -380,8 +370,6 @@ document.addEventListener("DOMContentLoaded", () => {
                     body: JSON.stringify(payload)
                 }
             );
-
-            isDirty = false;
 
             // 2. Apply Netplan
 
@@ -397,15 +385,22 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             );
 
+            isDirty = false;
+
             const applyResult = result.result || result;
 
             if (applyResult.pendingConfirmation) {
+                pendingConfirmation = true;
+
                 remainingSeconds = Number(
                     applyResult.timeout || 120
                 );
 
                 showApplyResult();
 
+                setStatus(
+                    "Network configuration applied. Confirm before timeout."
+                );
             } else {
                 setStatus(
                     `${interfaceName} configuration applied successfully.`,
@@ -416,10 +411,7 @@ document.addEventListener("DOMContentLoaded", () => {
         } catch (error) {
             console.error("Apply failed:", error);
 
-            setStatus(
-                `Apply failed: ${error.message}`,
-                "error"
-            );
+            setStatus(`Apply failed: ${error.message}`, "error");
 
         } finally {
             applying = false;
@@ -445,13 +437,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (remainingSeconds <= 0) {
                 clearInterval(countdownTimer);
-
-                setStatus(
-                    "Confirmation time expired. Netplan should roll back automatically.",
-                    "error"
-                );
+                pendingConfirmation = false;
 
                 hideModal(resultModal);
+
+                setStatus(
+                    "Confirmation time expired. Network rollback should have been triggered.",
+                    "error"
+                );
             }
         }, 1000);
     }
@@ -470,6 +463,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==========================================
 
     keepApplyButton?.addEventListener("click", async () => {
+        if (!pendingConfirmation) return;
+
         try {
             keepApplyButton.disabled = true;
 
@@ -479,6 +474,8 @@ document.addEventListener("DOMContentLoaded", () => {
             });
 
             clearInterval(countdownTimer);
+
+            pendingConfirmation = false;
 
             hideModal(resultModal);
 
@@ -505,6 +502,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==========================================
 
     rejectApplyButton?.addEventListener("click", async () => {
+        if (!pendingConfirmation) return;
+
         try {
             rejectApplyButton.disabled = true;
 
@@ -515,11 +514,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
             clearInterval(countdownTimer);
 
+            pendingConfirmation = false;
+
             hideModal(resultModal);
 
             setStatus(
-                "Rollback requested.",
-                "error"
+                "Network configuration rolled back.",
+                "success"
             );
 
         } catch (error) {
@@ -548,11 +549,17 @@ document.addEventListener("DOMContentLoaded", () => {
             const status = data.status;
 
             if (status?.pending) {
+                pendingConfirmation = true;
+
                 remainingSeconds = Number(
-                    status.timeout || 120
+                    status.remaining ?? status.timeout ?? 120
                 );
 
                 showApplyResult();
+
+                setStatus(
+                    "A network configuration is waiting for confirmation."
+                );
             }
 
         } catch (error) {
