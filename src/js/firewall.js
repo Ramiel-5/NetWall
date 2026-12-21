@@ -160,7 +160,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (!response.ok || result.success === false) {
             throw new Error(
-                result.message || `Request failed (${response.status}).`
+                result.message ||
+                result.error ||
+                `Request failed (${response.status}).`
             );
         }
 
@@ -195,7 +197,11 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             renderRules();
-            setStatus("Firewall configuration loaded.", "success");
+
+            setStatus(
+                "Firewall configuration loaded.",
+                "success"
+            );
 
         } catch (error) {
             console.error("[NetWall] Load failed:", error);
@@ -239,6 +245,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             setCurrentRules(result.rules);
+
             renderRules();
 
             setStatus(
@@ -250,7 +257,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
         } catch (error) {
             console.error("[NetWall] Save failed:", error);
+
             setStatus(error.message, "error");
+
             return false;
 
         } finally {
@@ -270,6 +279,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         applyButton.disabled = true;
+
         setStatus("Applying firewall rules...");
 
         try {
@@ -287,6 +297,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         } catch (error) {
             console.error("[NetWall] Apply failed:", error);
+
             setStatus(error.message, "error");
 
         } finally {
@@ -302,10 +313,13 @@ document.addEventListener("DOMContentLoaded", () => {
     function updateTabTitle() {
         if (activeTab === "floating") {
             title.textContent = "Floating Rules";
+
             description.textContent =
                 "Rules that can match traffic on multiple interfaces.";
+
         } else {
             title.textContent = `${activeTab} Rules`;
+
             description.textContent =
                 `Inbound firewall rules for ${activeTab}.`;
         }
@@ -322,6 +336,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         updateTabTitle();
+
         renderRules();
     }
 
@@ -341,96 +356,109 @@ document.addEventListener("DOMContentLoaded", () => {
                     </td>
                 </tr>
             `;
+
             return;
         }
 
-        tableBody.innerHTML = rules.map((rule, index) => `
-            <tr class="${rule.enabled === false ? "rule-disabled" : ""}">
+        tableBody.innerHTML = rules.map((rule, index) => {
 
-                <td>
-                    <span class="rule-action rule-${escapeHtml(rule.action)}">
-                        ${escapeHtml(actionLabel(rule.action))}
-                    </span>
-                </td>
+            const disabledClass =
+                rule.enabled === false ? "rule-disabled" : "";
 
-                <td>${escapeHtml((rule.protocol || "any").toUpperCase())}</td>
+            return `
+                <tr class="${disabledClass}">
 
-                <td>${escapeHtml(addressLabel(rule.source))}</td>
+                    <td>
+                        <span class="rule-action rule-${escapeHtml(rule.action)}">
+                            ${escapeHtml(actionLabel(rule.action))}
+                        </span>
+                    </td>
 
-                <td>${escapeHtml(rule.sourcePort || "Any")}</td>
+                    <td>
+                        ${escapeHtml((rule.protocol || "any").toUpperCase())}
+                    </td>
 
-                <td>${escapeHtml(addressLabel(rule.destination))}</td>
+                    <td>
+                        ${escapeHtml(addressLabel(rule.source))}
+                    </td>
 
-                <td>${escapeHtml(rule.destinationPort || "Any")}</td>
+                    <td>
+                        ${escapeHtml(rule.sourcePort || "Any")}
+                    </td>
 
-                <td>${formatNumber(rule.packets)}</td>
+                    <td>
+                        ${escapeHtml(addressLabel(rule.destination))}
+                    </td>
 
-                <td>${formatBytes(rule.bytes)}</td>
+                    <td>
+                        ${escapeHtml(rule.destinationPort || "Any")}
+                    </td>
 
-                <td class="rule-description">
-                    ${escapeHtml(rule.description || "-")}
+                    <td>
+                        ${formatNumber(rule.packets)}
+                    </td>
 
-                    ${rule.log
-                        ? '<span class="rule-log-badge">LOG</span>'
-                        : ""}
+                    <td>
+                        ${formatBytes(rule.bytes)}
+                    </td>
 
-                    ${rule.enabled === false
-                        ? '<span class="rule-disabled-badge">DISABLED</span>'
-                        : ""}
-                </td>
+                    <td class="rule-description">
+                        ${escapeHtml(rule.description || "-")}
+                    </td>
 
-                <td>
-                    <div class="rule-actions">
+                    <td>
+                        <div class="rule-actions">
 
-                        <button
-                            type="button"
-                            class="rule-order-button"
-                            data-action="move-up"
-                            data-id="${escapeHtml(rule.id)}"
-                            title="Move up"
-                            ${index === 0 ? "disabled" : ""}>
-                            ▲
-                        </button>
+                            <button
+                                type="button"
+                                class="rule-order-button"
+                                data-action="move-up"
+                                data-id="${escapeHtml(rule.id)}"
+                                title="Move up"
+                                ${index === 0 ? "disabled" : ""}>
+                                ▲
+                            </button>
 
-                        <button
-                            type="button"
-                            class="rule-order-button"
-                            data-action="move-down"
-                            data-id="${escapeHtml(rule.id)}"
-                            title="Move down"
-                            ${index === rules.length - 1 ? "disabled" : ""}>
-                            ▼
-                        </button>
+                            <button
+                                type="button"
+                                class="rule-order-button"
+                                data-action="move-down"
+                                data-id="${escapeHtml(rule.id)}"
+                                title="Move down"
+                                ${index === rules.length - 1 ? "disabled" : ""}>
+                                ▼
+                            </button>
 
-                        <button
-                            type="button"
-                            class="rule-toggle-button"
-                            data-action="toggle"
-                            data-id="${escapeHtml(rule.id)}">
-                            ${rule.enabled === false ? "Enable" : "Disable"}
-                        </button>
+                            <button
+                                type="button"
+                                class="rule-toggle-button"
+                                data-action="toggle"
+                                data-id="${escapeHtml(rule.id)}">
+                                ${rule.enabled === false ? "Enable" : "Disable"}
+                            </button>
 
-                        <button
-                            type="button"
-                            class="rule-edit-button"
-                            data-action="edit"
-                            data-id="${escapeHtml(rule.id)}">
-                            Edit
-                        </button>
+                            <button
+                                type="button"
+                                class="rule-edit-button"
+                                data-action="edit"
+                                data-id="${escapeHtml(rule.id)}">
+                                Edit
+                            </button>
 
-                        <button
-                            type="button"
-                            class="rule-delete-button"
-                            data-action="delete"
-                            data-id="${escapeHtml(rule.id)}">
-                            Delete
-                        </button>
+                            <button
+                                type="button"
+                                class="rule-delete-button"
+                                data-action="delete"
+                                data-id="${escapeHtml(rule.id)}">
+                                Delete
+                            </button>
 
-                    </div>
-                </td>
+                        </div>
+                    </td>
 
-            </tr>
-        `).join("");
+                </tr>
+            `;
+        }).join("");
     }
 
 
@@ -440,6 +468,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     async function moveRule(id, direction) {
         const rules = [...currentRules()];
+
         const index = rules.findIndex(rule => rule.id === id);
 
         if (index < 0) return;
@@ -456,6 +485,7 @@ document.addEventListener("DOMContentLoaded", () => {
             [rules[targetIndex], rules[index]];
 
         setCurrentRules(rules);
+
         renderRules();
 
         await saveCurrentRules();
@@ -468,6 +498,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     async function toggleRule(id) {
         const rules = [...currentRules()];
+
         const index = rules.findIndex(rule => rule.id === id);
 
         if (index < 0) return;
@@ -478,6 +509,7 @@ document.addEventListener("DOMContentLoaded", () => {
         };
 
         setCurrentRules(rules);
+
         renderRules();
 
         await saveCurrentRules();
@@ -489,7 +521,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     function getAddressInput(prefix) {
-        const type = document.getElementById(`${prefix}-type`).value;
+        const type =
+            document.getElementById(`${prefix}-type`).value;
 
         if (type === "any") {
             return { type: "any" };
@@ -527,16 +560,26 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function updateAddressFields(prefix) {
-        const type = document.getElementById(`${prefix}-type`).value;
+        const type =
+            document.getElementById(`${prefix}-type`).value;
 
         document.getElementById(`${prefix}-address-field`)
-            .classList.toggle("hidden", type === "any" || type === "range");
+            .classList.toggle(
+                "hidden",
+                type === "any" || type === "range"
+            );
 
         document.getElementById(`${prefix}-start-field`)
-            .classList.toggle("hidden", type !== "range");
+            .classList.toggle(
+                "hidden",
+                type !== "range"
+            );
 
         document.getElementById(`${prefix}-end-field`)
-            .classList.toggle("hidden", type !== "range");
+            .classList.toggle(
+                "hidden",
+                type !== "range"
+            );
     }
 
 
@@ -550,7 +593,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const enabled = ["tcp", "udp", "tcp-udp"].includes(protocol);
 
-        const sourcePort = document.getElementById("source-port");
+        const sourcePort =
+            document.getElementById("source-port");
+
         const destinationPort =
             document.getElementById("destination-port");
 
@@ -573,7 +618,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
         form.reset();
 
-        document.getElementById("rule-id").value = rule?.id || "";
+        document.getElementById("rule-id").value =
+            rule?.id || "";
 
         document.getElementById("rule-action").value =
             rule?.action || "pass";
@@ -604,9 +650,6 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("rule-direction").value =
             rule?.direction || "in";
 
-        document.getElementById("rule-quick").checked =
-            rule?.quick === true;
-
         document.querySelectorAll(
             'input[name="floating-interface"]'
         ).forEach(input => {
@@ -615,6 +658,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         setAddressInput("source", rule?.source);
+
         setAddressInput("destination", rule?.destination);
 
         document.getElementById("source-port").value =
@@ -626,6 +670,7 @@ document.addEventListener("DOMContentLoaded", () => {
         updateProtocolFields();
 
         modal.classList.remove("hidden");
+
         document.getElementById("rule-action").focus();
     }
 
@@ -639,7 +684,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     function buildRule() {
-        const id = document.getElementById("rule-id").value;
+        const id =
+            document.getElementById("rule-id").value;
 
         const rule = {
             id: id || generateId(),
@@ -678,9 +724,6 @@ document.addEventListener("DOMContentLoaded", () => {
         if (activeTab === "floating") {
             rule.direction =
                 document.getElementById("rule-direction").value;
-
-            rule.quick =
-                document.getElementById("rule-quick").checked;
 
             rule.interfaces = Array.from(
                 document.querySelectorAll(
@@ -747,6 +790,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (saving) return;
 
         const rule = buildRule();
+
         const error = validateRule(rule);
 
         if (error) {
@@ -755,7 +799,10 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const rules = [...currentRules()];
-        const index = rules.findIndex(item => item.id === rule.id);
+
+        const index = rules.findIndex(
+            item => item.id === rule.id
+        );
 
         if (index >= 0) {
             rules[index] = {
@@ -767,6 +814,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         setCurrentRules(rules);
+
         closeModal();
 
         await saveCurrentRules();
@@ -783,7 +831,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!button || saving || button.disabled) return;
 
         const id = button.dataset.id;
-        const rule = currentRules().find(item => item.id === id);
+
+        const rule = currentRules().find(
+            item => item.id === id
+        );
 
         if (!rule) return;
 
@@ -793,14 +844,20 @@ document.addEventListener("DOMContentLoaded", () => {
                 break;
 
             case "delete": {
-                if (!confirm("Delete this firewall rule?")) return;
+                if (!confirm("Delete this firewall rule?")) {
+                    return;
+                }
 
                 const updated = currentRules().filter(
                     item => item.id !== id
                 );
 
                 setCurrentRules(updated);
+
+                renderRules();
+
                 await saveCurrentRules();
+
                 break;
             }
 
@@ -833,27 +890,38 @@ document.addEventListener("DOMContentLoaded", () => {
 
     addButton.addEventListener("click", event => {
         event.preventDefault();
+
         openModal();
     });
 
-    applyButton.addEventListener("click", applyFirewallRules);
-    refreshButton.addEventListener("click", loadFirewallData);
+    applyButton.addEventListener(
+        "click",
+        applyFirewallRules
+    );
+
+    refreshButton.addEventListener(
+        "click",
+        loadFirewallData
+    );
 
     modal.querySelectorAll("[data-close-modal]").forEach(button => {
         button.addEventListener("click", closeModal);
     });
 
-    document.getElementById("source-type").addEventListener("change", () => {
-        updateAddressFields("source");
-    });
+    document.getElementById("source-type")
+        .addEventListener("change", () => {
+            updateAddressFields("source");
+        });
 
-    document.getElementById("destination-type").addEventListener("change", () => {
-        updateAddressFields("destination");
-    });
+    document.getElementById("destination-type")
+        .addEventListener("change", () => {
+            updateAddressFields("destination");
+        });
 
-    document.getElementById("rule-protocol").addEventListener("change", () => {
-        updateProtocolFields();
-    });
+    document.getElementById("rule-protocol")
+        .addEventListener("change", () => {
+            updateProtocolFields();
+        });
 
     document.addEventListener("keydown", event => {
         if (
@@ -870,6 +938,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     switchTab("floating");
+
     loadFirewallData();
 
     refreshTimer = setInterval(() => {
