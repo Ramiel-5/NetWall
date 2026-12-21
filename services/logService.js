@@ -258,7 +258,7 @@ function startCollector(type) {
     ];
 
     if (type === "firewall") {
-        args.push("--kernel");
+        args.push("-k");
     }
 
     if (cursorData[type]) {
