@@ -3,18 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Dashboard - NetWall</title>
+
     <link rel="stylesheet" href="/css/style.css">
 </head>
 
 <body>
+
     <%- include("partials/sidebar", {
-        activePage: "dashboard",
-        interfaces: interfaces
+        activePage: "dashboard"
     }) %>
 
     <main class="content dashboard-page">
 
+        <!-- Page Header -->
         <header class="page-header">
             <div>
                 <div class="breadcrumb">Status / Overview</div>
@@ -27,7 +30,9 @@
             </button>
         </header>
 
+        <!-- System Information -->
         <section class="dashboard-section">
+
             <div class="section-header">
                 <div>
                     <h2>System Information</h2>
@@ -60,24 +65,28 @@
             </div>
         </section>
 
+        <!-- Network Interfaces -->
         <section class="dashboard-section">
+
             <div class="section-header">
                 <div>
                     <h2>Network Interfaces</h2>
-                    <p>Current status and addresses of assigned interfaces.</p>
+                    <p>Physical interfaces and their NetWall-managed network configuration.</p>
                 </div>
             </div>
 
             <div class="table-container">
+
                 <table class="dashboard-table">
+
                     <thead>
                         <tr>
-                            <th>Logical Interface</th>
-                            <th>Network Port</th>
+                            <th>Interface</th>
+                            <th>Status</th>
                             <th>IPv4 Address</th>
                             <th>IPv6 Address</th>
                             <th>MAC Address</th>
-                            <th>Status</th>
+                            <th>MTU</th>
                         </tr>
                     </thead>
 
@@ -88,11 +97,15 @@
                             </td>
                         </tr>
                     </tbody>
+
                 </table>
+
             </div>
         </section>
 
+        <!-- System Resources -->
         <section class="dashboard-section">
+
             <div class="section-header">
                 <div>
                     <h2>System Resources</h2>
@@ -104,11 +117,16 @@
 
                 <article class="dashboard-card">
                     <span class="dashboard-label">CPU Cores</span>
+
                     <strong id="cpu-cores" class="dashboard-value">-</strong>
-                    <small class="dashboard-description">Logical processor count</small>
+
+                    <small class="dashboard-description">
+                        Logical processor count
+                    </small>
                 </article>
 
                 <article class="dashboard-card memory-card">
+
                     <div class="memory-heading">
                         <span class="dashboard-label">Memory Usage</span>
                         <strong id="memory-usage" class="dashboard-value">-</strong>
@@ -124,26 +142,42 @@
                         aria-valuenow="0">
 
                         <div id="memory-progress"></div>
+
                     </div>
 
-                    <small id="memory-detail" class="dashboard-description">-</small>
+                    <small id="memory-detail" class="dashboard-description">
+                        -
+                    </small>
+
                 </article>
 
                 <article class="dashboard-card">
                     <span class="dashboard-label">System Load</span>
+
                     <strong id="load-average" class="dashboard-value">-</strong>
-                    <small class="dashboard-description">1 / 5 / 15 minutes</small>
+
+                    <small class="dashboard-description">
+                        1 / 5 / 15 minutes
+                    </small>
                 </article>
 
             </div>
         </section>
 
-        <p id="dashboard-status" class="status" role="status" aria-live="polite">
+        <!-- Dashboard Status -->
+        <p
+            id="dashboard-status"
+            class="status"
+            role="status"
+            aria-live="polite">
+
             Waiting for system data...
+
         </p>
 
     </main>
 
     <script src="/js/dashboard.js" defer></script>
+
 </body>
 </html>

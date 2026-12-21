@@ -20,12 +20,17 @@
 
     let isLoading = false;
 
-    // --------------------------------------------------
-    // Format bytes
-    // --------------------------------------------------
+    // ==========================================
+    // FORMAT BYTES
+    // ==========================================
 
     function formatBytes(bytes) {
-        if (!Number.isFinite(bytes) || bytes < 0) return "-";
+        if (!Number.isFinite(Number(bytes)) || Number(bytes) < 0) {
+            return "-";
+        }
+
+        bytes = Number(bytes);
+
         if (bytes === 0) return "0 B";
 
         const units = ["B", "KB", "MB", "GB", "TB"];
@@ -38,17 +43,17 @@
         return `${(bytes / Math.pow(1024, index)).toFixed(2)} ${units[index]}`;
     }
 
-    // --------------------------------------------------
-    // Create table cell
-    // --------------------------------------------------
+    // ==========================================
+    // CREATE TABLE CELL
+    // ==========================================
 
-    function createCell(text, className = "") {
+    function createCell(value, className = "") {
         const cell = document.createElement("td");
 
         cell.textContent =
-            text === undefined || text === null || text === ""
+            value === undefined || value === null || value === ""
                 ? "-"
-                : String(text);
+                : String(value);
 
         if (className) {
             cell.className = className;
@@ -57,17 +62,14 @@
         return cell;
     }
 
-    // --------------------------------------------------
-    // Interface status
-    // --------------------------------------------------
+    // ==========================================
+    // INTERFACE STATUS
+    // ==========================================
 
     function getStatusClass(status) {
         switch (String(status).toLowerCase()) {
             case "up":
                 return "up";
-
-            case "unassigned":
-                return "unassigned";
 
             case "down":
             case "lowerlayerdown":
@@ -78,9 +80,9 @@
         }
     }
 
-    // --------------------------------------------------
-    // Render interfaces
-    // --------------------------------------------------
+    // ==========================================
+    // RENDER INTERFACES
+    // ==========================================
 
     function renderInterfaces(interfaces) {
         const rows = Array.isArray(interfaces)
@@ -91,9 +93,8 @@
 
         if (rows.length === 0) {
             const row = document.createElement("tr");
-
             const cell = createCell(
-                "No logical interfaces configured.",
+                "No physical interfaces detected.",
                 "dashboard-empty"
             );
 
@@ -108,43 +109,39 @@
         rows.forEach(item => {
             const row = document.createElement("tr");
 
-            const physical = item.physical || "";
+            const name = item.name || item.interface || "Unknown";
             const status = item.status || "unknown";
 
             row.append(
-                createCell(item.logical || item.id || "Unknown"),
-
-                createCell(
-                    physical || "Not assigned"
-                ),
-
-                createCell(
-                    physical ? item.ipv4 : "-",
-                    "interface-ipv4"
-                ),
-
-                createCell(
-                    physical ? item.ipv6 : "-",
-                    "interface-ipv6"
-                ),
-
-                createCell(
-                    item.mac || "-"
-                ),
+                createCell(name, "interface-name"),
 
                 createCell(
                     status,
                     `interface-status ${getStatusClass(status)}`
-                )
+                ),
+
+                createCell(
+                    item.ipv4,
+                    "interface-ipv4"
+                ),
+
+                createCell(
+                    item.ipv6,
+                    "interface-ipv6"
+                ),
+
+                createCell(item.macAddress || item.mac),
+
+                createCell(item.mtu)
             );
 
             elements.interfaceTableBody.appendChild(row);
         });
     }
 
-    // --------------------------------------------------
-    // Render system information
-    // --------------------------------------------------
+    // ==========================================
+    // RENDER SYSTEM INFORMATION
+    // ==========================================
 
     function renderSystem(system) {
         elements.hostname.textContent =
@@ -160,9 +157,9 @@
             system.uptime || "-";
     }
 
-    // --------------------------------------------------
-    // Render resources
-    // --------------------------------------------------
+    // ==========================================
+    // RENDER RESOURCES
+    // ==========================================
 
     function renderResources(resources) {
         const usage = Math.min(
@@ -196,9 +193,9 @@
             : "Unavailable";
     }
 
-    // --------------------------------------------------
-    // Load dashboard
-    // --------------------------------------------------
+    // ==========================================
+    // LOAD DASHBOARD
+    // ==========================================
 
     async function loadDashboard() {
         if (isLoading) return;
@@ -213,8 +210,10 @@
         elements.refreshButton.disabled = true;
         elements.refreshButton.classList.add("is-loading");
 
-        elements.dashboardStatus.textContent =
-            "Updating dashboard...";
+        if (elements.dashboardStatus) {
+            elements.dashboardStatus.textContent =
+                "Updating dashboard...";
+        }
 
         try {
             const response = await fetch("/data", {
@@ -240,19 +239,21 @@
             }
 
             renderSystem(result.data.system || {});
-
             renderInterfaces(result.data.interfaces || []);
-
             renderResources(result.data.resources || {});
 
-            elements.dashboardStatus.textContent =
-                `Last updated: ${new Date().toLocaleTimeString()}`;
+            if (elements.dashboardStatus) {
+                elements.dashboardStatus.textContent =
+                    `Last updated: ${new Date().toLocaleTimeString()}`;
+            }
 
         } catch (error) {
             console.error("Dashboard error:", error);
 
-            elements.dashboardStatus.textContent =
-                `Unable to update dashboard: ${error.message}`;
+            if (elements.dashboardStatus) {
+                elements.dashboardStatus.textContent =
+                    `Unable to update dashboard: ${error.message}`;
+            }
 
         } finally {
             isLoading = false;
@@ -262,16 +263,14 @@
         }
     }
 
-    // --------------------------------------------------
-    // Events
-    // --------------------------------------------------
+    // ==========================================
+    // EVENTS
+    // ==========================================
 
-    if (elements.refreshButton) {
-        elements.refreshButton.addEventListener(
-            "click",
-            loadDashboard
-        );
-    }
+    elements.refreshButton?.addEventListener(
+        "click",
+        loadDashboard
+    );
 
     loadDashboard();
 

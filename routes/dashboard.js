@@ -4,12 +4,9 @@ const fs = require("fs");
 const path = require("path");
 
 const {
-    readAssignments
-} = require("../services/interfaceService");
-
-const {
+    getInterfaces,
     getInterfaceConfig
-} = require("../services/interfaceConfigService");
+} = require("../services/interfaceService");
 
 const router = express.Router();
 
@@ -26,85 +23,75 @@ function formatUptime(seconds) {
 }
 
 // --------------------------------------------------
-// Interface status
+// Read Linux interface information
 // --------------------------------------------------
+
+function readSysfs(name, file, fallback = "-") {
+    if (process.platform !== "linux" || !name) {
+        return fallback;
+    }
+
+    try {
+        return fs.readFileSync(
+            path.join("/sys/class/net", name, file),
+            "utf8"
+        ).trim();
+    } catch {
+        return fallback;
+    }
+}
 
 function getInterfaceStatus(name) {
-    if (process.platform !== "linux" || !name) {
-        return "unknown";
-    }
-
-    try {
-        const statusPath = path.join(
-            "/sys/class/net",
-            name,
-            "operstate"
-        );
-
-        return fs.readFileSync(statusPath, "utf8")
-            .trim()
-            .toLowerCase();
-
-    } catch {
-        return "unknown";
-    }
+    return readSysfs(name, "operstate", "unknown").toLowerCase();
 }
-
-// --------------------------------------------------
-// Interface MAC
-// --------------------------------------------------
 
 function getInterfaceMac(name) {
-    if (process.platform !== "linux" || !name) {
-        return "-";
-    }
+    return readSysfs(name, "address", "-").toLowerCase();
+}
 
-    try {
-        const macPath = path.join(
-            "/sys/class/net",
-            name,
-            "address"
-        );
-
-        return fs.readFileSync(macPath, "utf8")
-            .trim()
-            .toLowerCase();
-
-    } catch {
-        return "-";
-    }
+function getInterfaceMtu(name) {
+    return readSysfs(name, "mtu", "-");
 }
 
 // --------------------------------------------------
-// Normalize assignments
+// Normalize physical interfaces
 // --------------------------------------------------
 
-async function getAssignments() {
-    const result = await readAssignments();
+async function getPhysicalInterfaces() {
+    const result = await getInterfaces();
 
-    if (Array.isArray(result)) {
-        return result;
+    if (!Array.isArray(result)) {
+        return [];
     }
 
-    if (Array.isArray(result?.interfaces)) {
-        return result.interfaces;
-    }
+    return result
+        .map(item => {
+            if (typeof item === "string") {
+                return item;
+            }
 
-    return [];
+            return item?.name || item?.interface || "";
+        })
+        .filter(Boolean);
 }
 
 // --------------------------------------------------
-// Normalize IP type
+// Normalize interface config
 // --------------------------------------------------
+
+function normalizeConfig(result) {
+    if (!result) return null;
+
+    // Support both direct config and { config: ... } response.
+    return result.config || result;
+}
 
 function normalizeType(type) {
-    return String(type || "none")
-        .trim()
-        .toLowerCase();
+    return String(type || "none").trim().toLowerCase();
 }
 
 // --------------------------------------------------
-// Build static IP address
+// Format static address
 // --------------------------------------------------
 
 function formatStaticAddress(config) {
@@ -126,23 +113,20 @@ function formatStaticAddress(config) {
 }
 
 // --------------------------------------------------
-// Get DHCP addresses from Ubuntu
+// Get DHCP addresses
 // --------------------------------------------------
 
-function getDhcpAddress(physicalInterfaces, nic, family) {
-    const addresses = physicalInterfaces[nic] || [];
+function getDhcpAddresses(name, family) {
+    const interfaces = os.networkInterfaces() || {};
+    const addresses = interfaces[name] || [];
 
     return addresses
         .filter(item => {
-            if (item.internal) {
+            if (item.internal || item.family !== family) {
                 return false;
             }
 
-            if (item.family !== family) {
-                return false;
-            }
-
-            // Exclude IPv6 Link-local
+            // Exclude IPv6 link-local addresses.
             if (
                 family === "IPv6" &&
                 item.address.toLowerCase().startsWith("fe80:")
@@ -153,9 +137,7 @@ function getDhcpAddress(physicalInterfaces, nic, family) {
             return true;
         })
         .map(item => {
-            return item.cidr
-                ? `${item.address}/${item.cidr}`
-                : item.address;
+            return item.cidr || item.address;
         });
 }
 
@@ -163,7 +145,7 @@ function getDhcpAddress(physicalInterfaces, nic, family) {
 // Get NetWall-managed IP addresses
 // --------------------------------------------------
 
-function getManagedAddresses(config, physicalInterfaces, nic) {
+function getManagedAddresses(config, name) {
     const ipv4Type = normalizeType(config?.ipv4?.type);
     const ipv6Type = normalizeType(config?.ipv6?.type);
 
@@ -173,45 +155,22 @@ function getManagedAddresses(config, physicalInterfaces, nic) {
     // IPv4
     if (ipv4Type === "static") {
         ipv4 = formatStaticAddress(config.ipv4);
-    }
-
-    else if (ipv4Type === "dhcp") {
-        const addresses = getDhcpAddress(
-            physicalInterfaces,
-            nic,
-            "IPv4"
-        );
-
-        ipv4 = addresses.length
-            ? addresses.join("<br>")
-            : "-";
+    } else if (ipv4Type === "dhcp") {
+        const addresses = getDhcpAddresses(name, "IPv4");
+        ipv4 = addresses.length ? addresses.join("<br>") : "-";
     }
 
     // IPv6
     if (ipv6Type === "static") {
         ipv6 = formatStaticAddress(config.ipv6);
-    }
-
-    else if (
-        ipv6Type === "dhcp6" ||
-        ipv6Type === "dhcpv6" ||
-        ipv6Type === "dhcp"
+    } else if (
+        ["dhcp", "dhcp6", "dhcpv6"].includes(ipv6Type)
     ) {
-        const addresses = getDhcpAddress(
-            physicalInterfaces,
-            nic,
-            "IPv6"
-        );
-
-        ipv6 = addresses.length
-            ? addresses.join("<br>")
-            : "-";
+        const addresses = getDhcpAddresses(name, "IPv6");
+        ipv6 = addresses.length ? addresses.join("<br>") : "-";
     }
 
-    return {
-        ipv4,
-        ipv6
-    };
+    return { ipv4, ipv6 };
 }
 
 // --------------------------------------------------
@@ -219,47 +178,34 @@ function getManagedAddresses(config, physicalInterfaces, nic) {
 // --------------------------------------------------
 
 async function getDashboardData() {
-    const physicalInterfaces = os.networkInterfaces() || {};
-    const assignments = await getAssignments();
+    const physicalInterfaces = await getPhysicalInterfaces();
 
     const interfaceList = await Promise.all(
-        assignments.map(async item => {
-            const physical = typeof item.nic === "string"
-                ? item.nic.trim()
-                : "";
-
+        physicalInterfaces.map(async name => {
             let config = null;
 
-            if (physical && item.id) {
-                config = await getInterfaceConfig(item.id);
+            try {
+                config = normalizeConfig(
+                    await getInterfaceConfig(name)
+                );
+            } catch (error) {
+                console.error(
+                    `Unable to read config for ${name}:`,
+                    error.message
+                );
             }
 
-            const addresses = physical && config
-                ? getManagedAddresses(
-                    config,
-                    physicalInterfaces,
-                    physical
-                )
-                : {
-                    ipv4: "-",
-                    ipv6: "-"
-                };
+            const addresses = config
+                ? getManagedAddresses(config, name)
+                : { ipv4: "-", ipv6: "-" };
 
             return {
-                id: item.id || "",
-                logical: item.name || item.id || "Unknown",
-                physical,
-
+                name,
+                status: getInterfaceStatus(name),
                 ipv4: addresses.ipv4,
                 ipv6: addresses.ipv6,
-
-                status: physical
-                    ? getInterfaceStatus(physical)
-                    : "unassigned",
-
-                mac: physical
-                    ? getInterfaceMac(physical)
-                    : "-"
+                macAddress: getInterfaceMac(name),
+                mtu: getInterfaceMtu(name)
             };
         })
     );
@@ -305,19 +251,10 @@ async function getDashboardData() {
 // Dashboard page
 // --------------------------------------------------
 
-router.get("/", async (req, res) => {
-    try {
-        const assignments = await getAssignments();
-
-        res.render("dashboard", {
-            activePage: "dashboard",
-            interfaces: assignments.filter(item => item.nic)
-        });
-
-    } catch (error) {
-        console.error("Dashboard page error:", error);
-        res.status(500).send("Unable to load dashboard");
-    }
+router.get("/", (req, res) => {
+    res.render("dashboard", {
+        activePage: "dashboard"
+    });
 });
 
 // --------------------------------------------------
