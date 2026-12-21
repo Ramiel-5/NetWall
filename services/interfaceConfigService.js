@@ -2,12 +2,14 @@ const fs = require("fs/promises");
 const path = require("path");
 const YAML = require("yaml");
 
-const { spawn } = require("child_process");
 const { execFile } = require("child_process");
 const { promisify } = require("util");
 
 const {
-    getInterfaceConfig
+    getInterfaces,
+    readInterfaceConfig,
+    getPendingInterfaceConfig,
+    clearPendingInterfaceConfig
 } = require("./interfaceService");
 
 const execFileAsync = promisify(execFile);
@@ -16,13 +18,16 @@ const execFileAsync = promisify(execFile);
 // CONFIGURATION
 // ==========================================
 
-const NETPLAN_DIR = process.env.NETPLAN_DIR || "/etc/netplan";
+const NETPLAN_DIR =
+    process.env.NETPLAN_DIR || "/etc/netplan";
 
-const FILE_PREFIX = "99-netwall-";
+const NETPLAN_FILE =
+    process.env.NETPLAN_FILE ||
+    path.join(NETPLAN_DIR, "99-netwall.yaml");
 
 const APPLY_TIMEOUT = 120;
-
 const GENERATE_TIMEOUT = 30000;
+const APPLY_COMMAND_TIMEOUT = 60000;
 
 let pendingApply = null;
 
@@ -36,40 +41,92 @@ function validationError(message, statusCode = 400) {
     return error;
 }
 
-function getFilePath(interfaceName) {
+function validateInterfaceName(name) {
     if (
-        typeof interfaceName !== "string" ||
-        !/^[a-zA-Z0-9_.-]{1,15}$/.test(interfaceName)
+        typeof name !== "string" ||
+        !/^[a-zA-Z0-9_.-]{1,15}$/.test(name)
     ) {
-        throw validationError("Invalid network interface name.");
+        throw validationError("Invalid interface name.");
+    }
+}
+
+async function execute(command, args, timeout) {
+    return execFileAsync(command, args, {
+        timeout,
+        maxBuffer: 1024 * 1024
+    });
+}
+
+function buildInterfaceConfig(config) {
+    const ethernet = {
+        mtu: Number(config.mtu),
+        dhcp4: config.ipv4.type === "dhcp",
+        dhcp6: config.ipv6.type === "dhcp6",
+        "accept-ra": config.ipv6.acceptRa === true
+    };
+
+    if (!config.enabled) {
+        ethernet["activation-mode"] = "off";
     }
 
-    return path.join(
-        NETPLAN_DIR,
-        `${FILE_PREFIX}${interfaceName}.yaml`
-    );
-}
+    if (config.macAddress) {
+        ethernet.macaddress = config.macAddress.toLowerCase();
+    }
 
-function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    const addresses = [];
+    const routes = [];
+
+    if (config.ipv4.type === "static") {
+        addresses.push(
+            `${config.ipv4.address}/${config.ipv4.prefix}`
+        );
+
+        if (config.ipv4.gateway) {
+            routes.push({
+                to: "default",
+                via: config.ipv4.gateway
+            });
+        }
+    }
+
+    if (config.ipv6.type === "static") {
+        addresses.push(
+            `${config.ipv6.address}/${config.ipv6.prefix}`
+        );
+
+        if (config.ipv6.gateway) {
+            routes.push({
+                to: "default",
+                via: config.ipv6.gateway
+            });
+        }
+    }
+
+    if (addresses.length) {
+        ethernet.addresses = addresses;
+    }
+
+    if (routes.length) {
+        ethernet.routes = routes;
+    }
+
+    return ethernet;
 }
 
 // ==========================================
-// FILE OPERATIONS
+// FILE BACKUP
 // ==========================================
 
-async function readFileBackup(filePath) {
+async function readFileBackup() {
     try {
-        const content = await fs.readFile(filePath, "utf8");
-
-        const stat = await fs.stat(filePath);
+        const content = await fs.readFile(NETPLAN_FILE, "utf8");
+        const stat = await fs.stat(NETPLAN_FILE);
 
         return {
             exists: true,
             content,
             mode: stat.mode & 0o777
         };
-
     } catch (error) {
         if (error.code === "ENOENT") {
             return {
@@ -83,473 +140,322 @@ async function readFileBackup(filePath) {
     }
 }
 
-async function writeAtomic(filePath, content) {
-    const tempPath = `${filePath}.${process.pid}.tmp`;
+async function writeAtomic(content) {
+    await fs.mkdir(NETPLAN_DIR, {
+        recursive: true
+    });
+
+    const tempFile =
+        `${NETPLAN_FILE}.${process.pid}.tmp`;
 
     try {
-        await fs.writeFile(tempPath, content, {
+        await fs.writeFile(tempFile, content, {
             encoding: "utf8",
             mode: 0o600
         });
 
-        await fs.rename(tempPath, filePath);
-
+        await fs.rename(tempFile, NETPLAN_FILE);
     } catch (error) {
-        await fs.rm(tempPath, {
-            force: true
-        }).catch(() => {});
-
+        await fs.rm(tempFile, { force: true }).catch(() => {});
         throw error;
     }
 }
 
-async function restoreFile(filePath, backup) {
+async function restoreFile(backup) {
     if (backup.exists) {
-        await fs.writeFile(filePath, backup.content, {
-            encoding: "utf8",
-            mode: backup.mode || 0o600
-        });
+        await writeAtomic(backup.content);
+
+        await fs.chmod(
+            NETPLAN_FILE,
+            backup.mode || 0o600
+        );
     } else {
-        await fs.rm(filePath, {
+        await fs.rm(NETPLAN_FILE, {
             force: true
         });
     }
 
-    await execFileAsync(
+    await execute(
         "netplan",
         ["generate"],
-        {
-            timeout: GENERATE_TIMEOUT
-        }
+        GENERATE_TIMEOUT
+    );
+
+    await execute(
+        "netplan",
+        ["apply"],
+        APPLY_COMMAND_TIMEOUT
     );
 }
 
 // ==========================================
-// VALIDATE CONFIGURATION
+// BUILD SINGLE NETPLAN FILE
 // ==========================================
 
-function validateConfig(config) {
-    if (!config || typeof config !== "object") {
-        throw validationError("Invalid interface configuration.");
-    }
+async function buildNetplanDocument(interfaceName, pendingConfig) {
+    const [physicalInterfaces, currentData] =
+        await Promise.all([
+            getInterfaces(),
+            readInterfaceConfig()
+        ]);
 
-    if (typeof config.enabled !== "boolean") {
-        throw validationError("Invalid interface enabled state.");
-    }
+    const ethernets = {};
 
-    if (!config.ipv4 || !config.ipv6) {
-        throw validationError("IPv4 or IPv6 configuration is missing.");
-    }
+    for (const physical of physicalInterfaces) {
+        const name = physical.name;
 
-    const validIPv4 = ["none", "static", "dhcp"];
-    const validIPv6 = ["none", "static", "dhcp6"];
+        let config = currentData.interfaces[name];
 
-    if (!validIPv4.includes(config.ipv4.type)) {
-        throw validationError("Invalid IPv4 configuration type.");
-    }
-
-    if (!validIPv6.includes(config.ipv6.type)) {
-        throw validationError("Invalid IPv6 configuration type.");
-    }
-
-    const mtu = Number(config.mtu);
-
-    if (
-        !Number.isInteger(mtu) ||
-        mtu < 68 ||
-        mtu > 65535
-    ) {
-        throw validationError("Invalid MTU value.");
-    }
-
-    if (
-        config.macAddress &&
-        !/^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/.test(config.macAddress)
-    ) {
-        throw validationError("Invalid MAC address.");
-    }
-
-    if (config.ipv4.type === "static") {
-        const prefix = Number(config.ipv4.prefix);
-
-        if (
-            require("net").isIP(config.ipv4.address) !== 4 ||
-            !Number.isInteger(prefix) ||
-            prefix < 0 ||
-            prefix > 32
-        ) {
-            throw validationError("Invalid static IPv4 configuration.");
+        if (name === interfaceName) {
+            config = pendingConfig;
         }
 
-        if (
-            config.ipv4.gateway &&
-            require("net").isIP(config.ipv4.gateway) !== 4
-        ) {
-            throw validationError("Invalid IPv4 gateway.");
-        }
+        if (!config) continue;
+
+        ethernets[name] = buildInterfaceConfig(config);
     }
 
-    if (config.ipv6.type === "static") {
-        const prefix = Number(config.ipv6.prefix);
-
-        if (
-            require("net").isIP(config.ipv6.address) !== 6 ||
-            !Number.isInteger(prefix) ||
-            prefix < 0 ||
-            prefix > 128
-        ) {
-            throw validationError("Invalid static IPv6 configuration.");
-        }
-
-        if (
-            config.ipv6.gateway &&
-            require("net").isIP(config.ipv6.gateway) !== 6
-        ) {
-            throw validationError("Invalid IPv6 gateway.");
-        }
-    }
-
-    if (typeof config.ipv6.acceptRa !== "boolean") {
-        throw validationError("Invalid Router Advertisement setting.");
-    }
-}
-
-// ==========================================
-// BUILD NETPLAN CONFIGURATION
-// ==========================================
-
-function buildNetplanConfig(interfaceName, config) {
-    validateConfig(config);
-
-    const ethernet = {
-        mtu: Number(config.mtu),
-
-        dhcp4: config.ipv4.type === "dhcp",
-
-        dhcp6: config.ipv6.type === "dhcp6",
-
-        "accept-ra": config.ipv6.acceptRa
-    };
-
-    // Disable interface.
-    if (!config.enabled) {
-        ethernet["activation-mode"] = "off";
-    }
-
-    // MAC Address.
-    if (config.macAddress) {
-        ethernet.macaddress = config.macAddress.toLowerCase();
-    }
-
-    const addresses = [];
-    const routes = [];
-
-    // IPv4 Static.
-    if (config.ipv4.type === "static") {
-        addresses.push(
-            `${config.ipv4.address}/${Number(config.ipv4.prefix)}`
-        );
-
-        if (config.ipv4.gateway) {
-            routes.push({
-                to: "0.0.0.0/0",
-                via: config.ipv4.gateway
-            });
-        }
-    }
-
-    // IPv6 Static.
-    if (config.ipv6.type === "static") {
-        addresses.push(
-            `${config.ipv6.address}/${Number(config.ipv6.prefix)}`
-        );
-
-        if (config.ipv6.gateway) {
-            routes.push({
-                to: "::/0",
-                via: config.ipv6.gateway
-            });
-        }
-    }
-
-    if (addresses.length > 0) {
-        ethernet.addresses = addresses;
-    }
-
-    if (routes.length > 0) {
-        ethernet.routes = routes;
-    }
-
-    const document = {
+    return {
         network: {
             version: 2,
-            ethernets: {
-                [interfaceName]: ethernet
-            }
+            renderer: "networkd",
+            ethernets
         }
     };
+}
 
+function serializeNetplan(document) {
     return (
-        `# Managed by NetWall\n` +
-        `# Interface: ${interfaceName}\n` +
+        "# NetWall managed configuration\n" +
+        "# Do not edit this file manually while NetWall is running.\n\n" +
         YAML.stringify(document)
     );
 }
 
 // ==========================================
-// GENERATE NETPLAN
-// ==========================================
-
-async function generateNetplan() {
-    await execFileAsync(
-        "netplan",
-        ["generate"],
-        {
-            timeout: GENERATE_TIMEOUT
-        }
-    );
-}
-
-// ==========================================
-// START NETPLAN TRY
+// APPLY NETPLAN
 // ==========================================
 
 async function applyNetplan(interfaceName) {
+    validateInterfaceName(interfaceName);
+
     if (pendingApply) {
         throw validationError(
-            "Another network configuration is currently being applied.",
+            "Another network configuration is awaiting confirmation.",
             409
         );
     }
 
-    const config = await getInterfaceConfig(interfaceName);
+    const interfaces = await getInterfaces();
 
-    const yamlContent = buildNetplanConfig(
+    if (!interfaces.some(item => item.name === interfaceName)) {
+        throw validationError(
+            `Interface ${interfaceName} does not exist.`,
+            404
+        );
+    }
+
+    const pendingConfig =
+        await getPendingInterfaceConfig(interfaceName);
+
+    if (!pendingConfig) {
+        throw validationError(
+            "No saved configuration found for this interface."
+        );
+    }
+
+    const document = await buildNetplanDocument(
         interfaceName,
-        config
+        pendingConfig
     );
 
-    const filePath = getFilePath(interfaceName);
+    const yamlContent = serializeNetplan(document);
+    const backup = await readFileBackup();
 
-    await fs.mkdir(NETPLAN_DIR, {
-        recursive: true
-    });
+    // Write the single Netplan file.
+    await writeAtomic(yamlContent);
 
-    const backup = await readFileBackup(filePath);
-
-    // Write new configuration.
-    await writeAtomic(filePath, yamlContent);
-
+    // Validate configuration.
     try {
-        // Validate all Netplan configuration files.
-        await generateNetplan();
-
+        await execute(
+            "netplan",
+            ["generate"],
+            GENERATE_TIMEOUT
+        );
     } catch (error) {
-        await restoreFile(filePath, backup);
+        try {
+            await restoreFile(backup);
+        } catch (restoreError) {
+            console.error(
+                "Netplan restore failed:",
+                restoreError.message
+            );
+        }
+
+        await clearPendingInterfaceConfig(interfaceName);
 
         throw new Error(
             `Netplan validation failed: ${error.message}`
         );
     }
 
-    const child = spawn(
-        "netplan",
-        [
-            "try",
-            "--timeout",
-            String(APPLY_TIMEOUT)
-        ],
-        {
-            stdio: ["ignore", "pipe", "pipe"]
-        }
-    );
-
-    const state = {
-        interfaceName,
-        filePath,
-        backup,
-        child,
-        confirmed: false,
-        finished: false,
-        output: "",
-        done: null,
-        resolveDone: null
-    };
-
-    state.done = new Promise(resolve => {
-        state.resolveDone = resolve;
-    });
-
-    pendingApply = state;
-
-    child.stdout.on("data", data => {
-        state.output += data.toString();
-    });
-
-    child.stderr.on("data", data => {
-        state.output += data.toString();
-    });
-
-    child.on("error", async error => {
+    // Apply configuration.
+    try {
+        await execute(
+            "netplan",
+            ["apply"],
+            APPLY_COMMAND_TIMEOUT
+        );
+    } catch (error) {
         try {
-            await restoreFile(filePath, backup);
+            await restoreFile(backup);
         } catch (restoreError) {
-            console.error("Netplan restore error:", restoreError);
-        }
-
-        state.finished = true;
-
-        if (pendingApply === state) {
-            pendingApply = null;
-        }
-
-        state.resolveDone({
-            success: false,
-            error: error.message
-        });
-    });
-
-    child.on("close", async (code, signal) => {
-        let result;
-
-        if (state.confirmed && code === 0) {
-            result = {
-                success: true,
-                message: "Network configuration confirmed."
-            };
-
-        } else {
-            try {
-                await restoreFile(filePath, backup);
-
-                result = {
-                    success: false,
-                    rolledBack: true,
-                    message: "Network configuration was rolled back.",
-                    exitCode: code,
-                    signal
-                };
-
-            } catch (error) {
-                result = {
-                    success: false,
-                    rolledBack: false,
-                    error: error.message
-                };
-            }
-        }
-
-        state.finished = true;
-
-        if (pendingApply === state) {
-            pendingApply = null;
-        }
-
-        state.resolveDone(result);
-    });
-
-    // Wait until netplan try displays its confirmation prompt.
-    const startTime = Date.now();
-
-    while (Date.now() - startTime < 15000) {
-        if (state.finished) {
-            throw new Error(
-                "Netplan try exited before configuration could be confirmed."
+            console.error(
+                "Netplan rollback failed:",
+                restoreError.message
             );
         }
 
-        if (
-            /changes will revert|press enter|keep these settings/i.test(
-                state.output
-            )
-        ) {
-            return {
-                success: true,
-                pendingConfirmation: true,
-                interface: interfaceName,
-                timeout: APPLY_TIMEOUT,
-                message: "Network configuration is temporarily applied. Confirm or reject it."
-            };
+        await clearPendingInterfaceConfig(interfaceName);
+
+        throw new Error(
+            `Netplan apply failed: ${error.message}`
+        );
+    }
+
+    // Start rollback timer.
+    const state = {
+        interfaceName,
+        backup,
+        startedAt: Date.now(),
+        expiresAt: Date.now() + APPLY_TIMEOUT * 1000,
+        timer: null,
+        rollingBack: false
+    };
+
+    state.timer = setTimeout(async () => {
+        if (pendingApply !== state) return;
+
+        state.rollingBack = true;
+
+        try {
+            await restoreFile(state.backup);
+
+            await clearPendingInterfaceConfig(
+                state.interfaceName
+            );
+
+            console.log(
+                `Netplan configuration for ${state.interfaceName} rolled back.`
+            );
+        } catch (error) {
+            console.error(
+                "Automatic Netplan rollback failed:",
+                error.message
+            );
+        } finally {
+            if (pendingApply === state) {
+                pendingApply = null;
+            }
         }
+    }, APPLY_TIMEOUT * 1000);
 
-        await sleep(200);
-    }
+    pendingApply = state;
 
-    // Do not leave an untracked network operation running.
-    if (!state.finished) {
-        child.kill("SIGINT");
-        await state.done;
-    }
-
-    throw new Error(
-        "Netplan try did not reach its confirmation stage."
-    );
+    return {
+        success: true,
+        pendingConfirmation: true,
+        interface: interfaceName,
+        timeout: APPLY_TIMEOUT,
+        message: "Network configuration applied. Confirm within 120 seconds."
+    };
 }
 
 // ==========================================
-// CONFIRM NETWORK CONFIGURATION
+// CONFIRM CONFIGURATION
 // ==========================================
 
 async function confirmNetplan() {
     const state = pendingApply;
 
-    if (!state || state.finished) {
+    if (!state || state.rollingBack) {
         throw validationError(
             "No pending network configuration.",
             404
         );
     }
 
-    state.confirmed = true;
+    clearTimeout(state.timer);
 
-    // SIGUSR1 tells Netplan to keep the new configuration.
-    state.child.kill("SIGUSR1");
+    await clearPendingInterfaceConfig(
+        state.interfaceName
+    );
 
-    const result = await state.done;
+    pendingApply = null;
 
-    if (!result.success) {
-        throw new Error(
-            result.error || result.message
-        );
-    }
-
-    return result;
+    return {
+        success: true,
+        confirmed: true,
+        message: "Network configuration confirmed."
+    };
 }
 
 // ==========================================
-// REJECT NETWORK CONFIGURATION
+// REJECT CONFIGURATION
 // ==========================================
 
 async function rejectNetplan() {
     const state = pendingApply;
 
-    if (!state || state.finished) {
+    if (!state || state.rollingBack) {
         throw validationError(
             "No pending network configuration.",
             404
         );
     }
 
-    // SIGINT tells Netplan to reject the temporary configuration.
-    state.child.kill("SIGINT");
+    clearTimeout(state.timer);
+    state.rollingBack = true;
 
-    const result = await state.done;
+    try {
+        await restoreFile(state.backup);
 
-    if (!result.success && !result.rolledBack) {
+        await clearPendingInterfaceConfig(
+            state.interfaceName
+        );
+
+        pendingApply = null;
+
+        return {
+            success: true,
+            rolledBack: true,
+            message: "Previous network configuration restored."
+        };
+    } catch (error) {
+        state.rollingBack = false;
+
+        state.timer = setTimeout(async () => {
+            try {
+                await restoreFile(state.backup);
+                await clearPendingInterfaceConfig(state.interfaceName);
+            } catch (rollbackError) {
+                console.error(
+                    "Netplan rollback failed:",
+                    rollbackError.message
+                );
+            } finally {
+                pendingApply = null;
+            }
+        }, 5000);
+
         throw new Error(
-            result.error || "Unable to restore previous configuration."
+            `Unable to restore previous configuration: ${error.message}`
         );
     }
-
-    return {
-        success: true,
-        rolledBack: true,
-        message: "Previous network configuration restored."
-    };
 }
 
 // ==========================================
-// PENDING STATUS
+// APPLY STATUS
 // ==========================================
 
 function getApplyStatus() {
@@ -559,10 +465,18 @@ function getApplyStatus() {
         };
     }
 
+    const remaining = Math.max(
+        0,
+        Math.ceil(
+            (pendingApply.expiresAt - Date.now()) / 1000
+        )
+    );
+
     return {
         pending: true,
         interface: pendingApply.interfaceName,
-        timeout: APPLY_TIMEOUT
+        timeout: APPLY_TIMEOUT,
+        remaining
     };
 }
 
