@@ -20,6 +20,17 @@ const MAX_LIMIT = 2000;
 
 const COLLECTOR_RESTART_DELAY = 3000;
 
+const PRIORITY_NAMES = {
+    0: "emerg",
+    1: "alert",
+    2: "crit",
+    3: "err",
+    4: "warning",
+    5: "notice",
+    6: "info",
+    7: "debug"
+};
+
 const SOURCES = {
     firewall: {
         directory: FIREWALL_DIR,
@@ -263,7 +274,7 @@ async function appendLog(type, entry) {
 }
 
 // ==================================================
-// PARSE JOURNAL ENTRY
+// TIMESTAMP
 // ==================================================
 
 function formatTimestamp(timestamp) {
@@ -274,7 +285,6 @@ function formatTimestamp(timestamp) {
         return new Date().toISOString();
     }
 
-    // Journal realtime timestamp uses microseconds.
     return new Date(value / 1000).toISOString();
 }
 
@@ -389,6 +399,10 @@ function parseFirewallEntry(entry) {
 
 function parseSystemEntry(entry) {
 
+    const priority = normalizePriority(
+        entry.PRIORITY
+    );
+
     return {
 
         id: randomUUID(),
@@ -399,9 +413,9 @@ function parseSystemEntry(entry) {
 
         type: "system",
 
-        severity: normalizePriority(
-            entry.PRIORITY
-        ),
+        severity: priority,
+
+        severityName: PRIORITY_NAMES[priority],
 
         service:
             entry.SYSLOG_IDENTIFIER ||
@@ -446,8 +460,6 @@ async function processJournalEntry(type, entry) {
 
         }
 
-        // Advance cursor even when a kernel entry
-        // is not a NetWall firewall log.
         if (cursor) {
 
             cursorData[type] = cursor;
@@ -503,8 +515,6 @@ function startCollector(type) {
 
     } else {
 
-        // First startup: collect new entries only.
-        // Avoid importing the entire old system journal.
         args.push("-n", "0");
 
     }
@@ -529,7 +539,6 @@ function startCollector(type) {
 
     let buffer = "";
 
-    // Serialize processing to preserve journal order.
     let processing = Promise.resolve();
 
     child.stdout.setEncoding("utf8");
@@ -603,7 +612,6 @@ function startCollector(type) {
             collectors[type] = null;
         }
 
-        // Finish queued entries before restarting.
         await processing.catch(error => {
 
             console.error(
@@ -655,7 +663,7 @@ function scheduleCollectorRestart(type) {
 }
 
 // ==================================================
-// READ LOG FILES
+// NORMALIZE PAGINATION
 // ==================================================
 
 function normalizeLimit(value) {
@@ -672,15 +680,28 @@ function normalizeLimit(value) {
     );
 }
 
-async function readLogFiles(type, options = {}) {
+function normalizePage(value) {
+
+    const page = Number.parseInt(value, 10);
+
+    if (!Number.isFinite(page)) {
+        return 1;
+    }
+
+    return Math.max(1, page);
+}
+
+// ==================================================
+// READ ALL LOG FILES
+// ==================================================
+
+async function readLogFiles(type) {
 
     const source = SOURCES[type];
 
     if (!source) {
         throw new Error(`Invalid log type: ${type}`);
     }
-
-    const limit = normalizeLimit(options.limit);
 
     const files = await fs.readdir(
         source.directory
@@ -699,10 +720,6 @@ async function readLogFiles(type, options = {}) {
 
     for (const file of logFiles) {
 
-        if (logs.length >= limit) {
-            break;
-        }
-
         const filePath = path.join(
             source.directory,
             file
@@ -720,17 +737,13 @@ async function readLogFiles(type, options = {}) {
 
         for (const line of entries) {
 
-            if (logs.length >= limit) {
-                break;
-            }
-
             try {
 
                 logs.push(JSON.parse(line));
 
             } catch {
 
-                // Ignore incomplete or corrupted lines.
+                // Ignore corrupted or incomplete lines.
 
             }
 
@@ -742,7 +755,70 @@ async function readLogFiles(type, options = {}) {
 }
 
 // ==================================================
-// FILTERS
+// SORT LOGS
+// ==================================================
+
+function sortLogs(logs) {
+
+    return logs.sort((a, b) => {
+
+        const timeA = new Date(
+            a.time || a.timestamp || 0
+        ).getTime();
+
+        const timeB = new Date(
+            b.time || b.timestamp || 0
+        ).getTime();
+
+        return timeB - timeA;
+
+    });
+
+}
+
+// ==================================================
+// FILTER SEVERITY
+// ==================================================
+
+function matchesSeverity(log, requestedSeverity) {
+
+    if (
+        requestedSeverity === undefined ||
+        requestedSeverity === null ||
+        requestedSeverity === ""
+    ) {
+        return true;
+    }
+
+    const requested = String(
+        requestedSeverity
+    ).toLowerCase();
+
+    const numericPriority = Number(requested);
+
+    if (
+        requested !== "" &&
+        Number.isInteger(numericPriority) &&
+        numericPriority >= 0 &&
+        numericPriority <= 7
+    ) {
+
+        return Number(log.severity) === numericPriority;
+
+    }
+
+    const severityName =
+        PRIORITY_NAMES[Number(log.severity)];
+
+    return (
+        String(log.severityName || severityName || "")
+            .toLowerCase() === requested
+    );
+
+}
+
+// ==================================================
+// FILTER LOGS
 // ==================================================
 
 function filterLogs(logs, options = {}) {
@@ -770,18 +846,39 @@ function filterLogs(logs, options = {}) {
         ).toLowerCase();
 
         result = result.filter(log =>
-            log.action === action
+            String(log.action || "").toLowerCase() === action
         );
 
     }
 
     if (options.interface) {
 
-        result = result.filter(log =>
-            log.interface === options.interface ||
-            log.inputInterface === options.interface ||
-            log.outputInterface === options.interface
+        const interfaceName = String(
+            options.interface
         );
+
+        result = result.filter(log => {
+
+            const interfaces = [
+                log.interface,
+                log.inputInterface,
+                log.outputInterface
+            ];
+
+            return interfaces.some(name => {
+
+                if (!name) {
+                    return false;
+                }
+
+                return String(name)
+                    .split(",")
+                    .map(value => value.trim())
+                    .includes(interfaceName);
+
+            });
+
+        });
 
     }
 
@@ -791,7 +888,10 @@ function filterLogs(logs, options = {}) {
     ) {
 
         result = result.filter(log =>
-            log.severity === Number(options.severity)
+            matchesSeverity(
+                log,
+                options.severity
+            )
         );
 
     }
@@ -807,7 +907,7 @@ function filterLogs(logs, options = {}) {
     if (options.rule) {
 
         result = result.filter(log =>
-            log.rule === String(options.rule)
+            String(log.rule || "") === String(options.rule)
         );
 
     }
@@ -819,12 +919,84 @@ function filterLogs(logs, options = {}) {
         ).toLowerCase();
 
         result = result.filter(log =>
-            log.protocol === protocol
+            String(log.protocol || "").toLowerCase() === protocol
         );
 
     }
 
     return result;
+
+}
+
+// ==================================================
+// PAGINATE LOGS
+// ==================================================
+
+function paginateLogs(logs, options = {}) {
+
+    const limit = normalizeLimit(
+        options.limit
+    );
+
+    const requestedPage = normalizePage(
+        options.page
+    );
+
+    const total = logs.length;
+
+    const totalPages = Math.max(
+        1,
+        Math.ceil(total / limit)
+    );
+
+    const page = Math.min(
+        requestedPage,
+        totalPages
+    );
+
+    const start = (page - 1) * limit;
+
+    const paginatedLogs = logs.slice(
+        start,
+        start + limit
+    );
+
+    return {
+
+        logs: paginatedLogs,
+
+        page,
+
+        limit,
+
+        total,
+
+        totalPages
+
+    };
+
+}
+
+// ==================================================
+// GET PAGINATED LOGS
+// ==================================================
+
+async function getPaginatedLogs(type, options = {}) {
+
+    const logs = await readLogFiles(type);
+
+    const filteredLogs = filterLogs(
+        logs,
+        options
+    );
+
+    sortLogs(filteredLogs);
+
+    return paginateLogs(
+        filteredLogs,
+        options
+    );
+
 }
 
 // ==================================================
@@ -833,13 +1005,8 @@ function filterLogs(logs, options = {}) {
 
 async function getFirewallLogs(options = {}) {
 
-    const logs = await readLogFiles(
+    return getPaginatedLogs(
         "firewall",
-        options
-    );
-
-    return filterLogs(
-        logs,
         options
     );
 
@@ -847,13 +1014,8 @@ async function getFirewallLogs(options = {}) {
 
 async function getSystemLogs(options = {}) {
 
-    const logs = await readLogFiles(
+    return getPaginatedLogs(
         "system",
-        options
-    );
-
-    return filterLogs(
-        logs,
         options
     );
 
@@ -861,29 +1023,33 @@ async function getSystemLogs(options = {}) {
 
 async function getOverviewLogs(options = {}) {
 
-    const limit = normalizeLimit(
-        options.limit
-    );
-
     const [
-        firewall,
-        system
+        firewallLogs,
+        systemLogs
     ] = await Promise.all([
 
-        getFirewallLogs({ limit }),
+        readLogFiles("firewall"),
 
-        getSystemLogs({ limit })
+        readLogFiles("system")
 
     ]);
 
-    return [
-        ...firewall,
-        ...system
-    ]
-        .sort((a, b) =>
-            new Date(b.time) - new Date(a.time)
-        )
-        .slice(0, limit);
+    const combinedLogs = [
+        ...firewallLogs,
+        ...systemLogs
+    ];
+
+    const filteredLogs = filterLogs(
+        combinedLogs,
+        options
+    );
+
+    sortLogs(filteredLogs);
+
+    return paginateLogs(
+        filteredLogs,
+        options
+    );
 
 }
 
@@ -894,7 +1060,11 @@ async function getOverviewLogs(options = {}) {
 async function startLogService() {
 
     if (initialized && !stopping) {
-        console.log("[LOG] Log service is already running.");
+
+        console.log(
+            "[LOG] Log service is already running."
+        );
+
         return;
     }
 
@@ -924,7 +1094,6 @@ async function stopLogService() {
 
     console.log("[LOG] Stopping log collectors...");
 
-    // Cancel pending restart timers.
     for (const timer of Object.values(restartTimers)) {
 
         if (timer) {
@@ -937,7 +1106,6 @@ async function stopLogService() {
         restartTimers[type] = null;
     }
 
-    // Stop child processes.
     const processes = Object.values(collectors)
         .filter(Boolean);
 
@@ -946,12 +1114,16 @@ async function stopLogService() {
         try {
             child.kill("SIGTERM");
         } catch (error) {
-            console.error("[LOG] Failed to stop collector:", error);
+
+            console.error(
+                "[LOG] Failed to stop collector:",
+                error
+            );
+
         }
 
     }
 
-    // Wait for all collectors to close.
     await Promise.all(
         processes.map(child => {
 
@@ -963,7 +1135,6 @@ async function stopLogService() {
 
                 child.once("close", resolve);
 
-                // Prevent shutdown from hanging indefinitely.
                 setTimeout(resolve, 5000);
 
             });
@@ -971,7 +1142,6 @@ async function stopLogService() {
         })
     );
 
-    // Wait for pending writes.
     await Promise.all(
         Object.values(writeQueues)
     );

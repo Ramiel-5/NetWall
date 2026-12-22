@@ -18,17 +18,32 @@ const router = express.Router();
 
 function getOptions(query) {
 
+    const page = Math.max(
+        1,
+        parseInt(query.page, 10) || 1
+    );
+
+    const limit = Math.min(
+        2000,
+        Math.max(
+            1,
+            parseInt(query.limit, 10) || 100
+        )
+    );
+
     return {
-        limit: query.limit,
-        search: query.search,
+        page,
+        limit,
 
-        interface: query.interface,
-        action: query.action,
-        protocol: query.protocol,
-        rule: query.rule,
+        search: query.search || "",
 
-        severity: query.severity,
-        unit: query.unit
+        interface: query.interface || "",
+        action: query.action || "",
+        protocol: query.protocol || "",
+        rule: query.rule || "",
+
+        severity: query.severity || "",
+        unit: query.unit || ""
     };
 
 }
@@ -64,6 +79,47 @@ router.get(
 );
 
 // ==================================================
+// RESPONSE HELPER
+// ==================================================
+
+function sendLogResponse(res, result, options) {
+
+    // Hỗ trợ cả kết quả dạng array cũ và object phân trang mới.
+    if (Array.isArray(result)) {
+
+        return res.json({
+            success: true,
+            logs: result,
+            page: options.page,
+            limit: options.limit,
+            total: result.length,
+            totalPages: Math.max(
+                1,
+                Math.ceil(result.length / options.limit)
+            )
+        });
+
+    }
+
+    const logs = Array.isArray(result?.logs)
+        ? result.logs
+        : [];
+
+    const total = Number(result?.total) || 0;
+
+    res.json({
+        success: true,
+        logs,
+        page: Number(result?.page) || options.page,
+        limit: Number(result?.limit) || options.limit,
+        total,
+        totalPages: Number(result?.totalPages) ||
+            Math.max(1, Math.ceil(total / options.limit))
+    });
+
+}
+
+// ==================================================
 // OVERVIEW API
 // ==================================================
 
@@ -72,14 +128,11 @@ router.get(
 
     asyncHandler(async (req, res) => {
 
-        const logs = await getOverviewLogs(
-            getOptions(req.query)
-        );
+        const options = getOptions(req.query);
 
-        res.json({
-            success: true,
-            logs
-        });
+        const result = await getOverviewLogs(options);
+
+        sendLogResponse(res, result, options);
 
     })
 );
@@ -93,14 +146,11 @@ router.get(
 
     asyncHandler(async (req, res) => {
 
-        const logs = await getFirewallLogs(
-            getOptions(req.query)
-        );
+        const options = getOptions(req.query);
 
-        res.json({
-            success: true,
-            logs
-        });
+        const result = await getFirewallLogs(options);
+
+        sendLogResponse(res, result, options);
 
     })
 );
@@ -114,14 +164,11 @@ router.get(
 
     asyncHandler(async (req, res) => {
 
-        const logs = await getSystemLogs(
-            getOptions(req.query)
-        );
+        const options = getOptions(req.query);
 
-        res.json({
-            success: true,
-            logs
-        });
+        const result = await getSystemLogs(options);
+
+        sendLogResponse(res, result, options);
 
     })
 );
@@ -132,23 +179,15 @@ router.get(
 
 router.use((error, req, res, next) => {
 
-    console.error(
-        "[LOG ROUTER]",
-        error
-    );
+    console.error("[LOG ROUTER]", error);
 
     if (res.headersSent) {
         return next(error);
     }
 
     res.status(error.statusCode || 500).json({
-
         success: false,
-
-        message:
-            error.message ||
-            "Unable to retrieve logs."
-
+        message: error.message || "Unable to retrieve logs."
     });
 
 });

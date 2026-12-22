@@ -1,8 +1,7 @@
 document.addEventListener("DOMContentLoaded", () => {
-
-    // ==========================================
+    // ==================================================
     // CONFIGURATION
-    // ==========================================
+    // ==================================================
 
     const API = {
         overview: "/log/api/overview",
@@ -12,61 +11,55 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const REFRESH_INTERVAL = 3000;
 
-    // ==========================================
+    // ==================================================
     // DOM ELEMENTS
-    // ==========================================
+    // ==================================================
 
-    const elements = {
-        tabs: document.querySelectorAll(".log-tab"),
+    const tabs = document.querySelectorAll(".log-tab");
 
-        tableBody: document.getElementById("log-table-body"),
+    const logTableBody = document.getElementById("log-table-body");
 
-        pauseButton: document.getElementById("pause-button"),
-        refreshButton: document.getElementById("refresh-button"),
+    const pauseButton = document.getElementById("pause-button");
+    const refreshButton = document.getElementById("refresh-button");
 
-        searchInput: document.getElementById("search-input"),
+    const searchInput = document.getElementById("search-filter");
+    const actionFilter = document.getElementById("action-filter");
+    const interfaceFilter = document.getElementById("interface-filter");
+    const protocolFilter = document.getElementById("protocol-filter");
+    const severityFilter = document.getElementById("severity-filter");
+    const limitFilter = document.getElementById("limit-filter");
 
-        interfaceFilter: document.getElementById("interface-filter"),
-        actionFilter: document.getElementById("action-filter"),
-        protocolFilter: document.getElementById("protocol-filter"),
-        severityFilter: document.getElementById("severity-filter"),
-        limitFilter: document.getElementById("limit-filter"),
+    const interfaceFilterGroup =
+        document.getElementById("interface-filter-group");
 
-        interfaceFilterGroup:
-            document.getElementById("interface-filter-group"),
+    const actionFilterGroup =
+        document.getElementById("action-filter-group");
 
-        actionFilterGroup:
-            document.getElementById("action-filter-group"),
+    const protocolFilterGroup =
+        document.getElementById("protocol-filter-group");
 
-        protocolFilterGroup:
-            document.getElementById("protocol-filter-group"),
+    const severityFilterGroup =
+        document.getElementById("severity-filter-group");
 
-        severityFilterGroup:
-            document.getElementById("severity-filter-group"),
+    const clearButton = document.getElementById("clear-filters");
 
-        clearFilterButton:
-            document.getElementById("clear-filter-button"),
+    const statusText = document.getElementById("log-status");
+    const logCount = document.getElementById("log-count");
+    const lastUpdated = document.getElementById("last-updated");
 
-        logCount: document.getElementById("log-count"),
-        lastUpdated: document.getElementById("last-updated"),
-        statusText: document.getElementById("log-status-text"),
+    const previousButton = document.getElementById("previous-page");
+    const nextButton = document.getElementById("next-page");
+    const pageInfo = document.getElementById("page-info");
 
-        previousButton:
-            document.getElementById("previous-button"),
-
-        nextButton:
-            document.getElementById("next-button"),
-
-        pageInfo:
-            document.getElementById("page-info")
-    };
-
-    // ==========================================
+    // ==================================================
     // STATE
-    // ==========================================
+    // ==================================================
 
     let currentTab = "overview";
+
     let currentPage = 1;
+    let totalPages = 1;
+    let totalLogs = 0;
 
     let logs = [];
 
@@ -74,191 +67,130 @@ document.addEventListener("DOMContentLoaded", () => {
     let loading = false;
 
     let refreshTimer = null;
-    let searchTimeout = null;
-
     let requestController = null;
     let requestId = 0;
 
-    // ==========================================
-    // UTILITIES
-    // ==========================================
+    // ==================================================
+    // HELPERS
+    // ==================================================
+
+    function getValue(element) {
+        return element ? element.value.trim() : "";
+    }
 
     function escapeHTML(value) {
-
-        return String(value ?? "").replace(
-            /[&<>"']/g,
-            character => ({
+        return String(value ?? "").replace(/[&<>"']/g, character => {
+            const entities = {
                 "&": "&amp;",
                 "<": "&lt;",
                 ">": "&gt;",
                 '"': "&quot;",
                 "'": "&#039;"
-            })[character]
-        );
+            };
 
-    }
-
-    function getValue(value) {
-
-        if (
-            value === undefined ||
-            value === null ||
-            value === ""
-        ) {
-            return "-";
-        }
-
-        return escapeHTML(value);
-
-    }
-
-    function formatTime(timestamp) {
-
-        if (!timestamp) {
-            return "-";
-        }
-
-        const date = new Date(timestamp);
-
-        if (Number.isNaN(date.getTime())) {
-            return "-";
-        }
-
-        return date.toLocaleString();
-
+            return entities[character];
+        });
     }
 
     function normalizeValue(value) {
+        if (value === undefined || value === null || value === "") {
+            return "-";
+        }
 
-        return String(value ?? "")
-            .trim()
-            .toLowerCase();
-
+        return String(value);
     }
 
     function getLogTime(log) {
+        return log.time || log.timestamp || log.datetime || "";
+    }
 
-        return log.time || log.timestamp || null;
+    function formatTime(value) {
+        if (!value) return "-";
 
+        const date = new Date(value);
+
+        if (Number.isNaN(date.getTime())) {
+            return String(value);
+        }
+
+        return date.toLocaleString();
+    }
+
+    function getLogSeverity(log) {
+        if (log.severityName) {
+            return String(log.severityName).toLowerCase();
+        }
+
+        if (log.severity !== undefined && log.severity !== null) {
+            const priorities = {
+                0: "emergency",
+                1: "alert",
+                2: "critical",
+                3: "error",
+                4: "warning",
+                5: "notice",
+                6: "info",
+                7: "debug"
+            };
+
+            return priorities[Number(log.severity)] || String(log.severity);
+        }
+
+        return log.priority || "-";
+    }
+
+    function getLogAction(log) {
+        return String(log.action || "").toLowerCase();
+    }
+
+    function getLogProtocol(log) {
+        return String(log.protocol || "").toLowerCase();
     }
 
     function getLogInterface(log) {
-
         return (
             log.interface ||
             log.inputInterface ||
             log.outputInterface ||
-            ""
+            "-"
         );
-
     }
 
-    function getLogSeverity(log) {
-
-        return (
-            log.severity ||
-            log.priority ||
-            ""
-        );
-
+    function getLogType(log) {
+        return String(log.type || "-").toLowerCase();
     }
 
-    function getLogAction(log) {
-
-        return log.action || "";
-
+    function getLogMessage(log) {
+        return log.message || log.msg || "-";
     }
 
-    function getLogProtocol(log) {
+    function setStatus(message, type = "normal") {
+        if (!statusText) return;
 
-        return log.protocol || "";
-
+        statusText.textContent = message;
+        statusText.className = `log-status ${type}`;
     }
 
-    // ==========================================
-    // STATUS
-    // ==========================================
-
-    function updateStatus() {
-
-        if (loading) {
-            elements.statusText.textContent = "Loading";
-            return;
-        }
-
-        elements.statusText.textContent =
-            paused ? "Paused" : "Live";
-
-    }
-
-    // ==========================================
-    // FILTER VISIBILITY
-    // ==========================================
-
-    function updateFilterVisibility() {
-
-        const isFirewall = currentTab === "firewall";
-        const isSystem = currentTab === "system";
-
-        if (elements.interfaceFilterGroup) {
-            elements.interfaceFilterGroup.style.display =
-                isSystem ? "none" : "";
-        }
-
-        if (elements.actionFilterGroup) {
-            elements.actionFilterGroup.style.display =
-                isSystem ? "none" : "";
-        }
-
-        if (elements.protocolFilterGroup) {
-            elements.protocolFilterGroup.style.display =
-                isSystem ? "none" : "";
-        }
-
-        if (elements.severityFilterGroup) {
-            elements.severityFilterGroup.style.display =
-                isFirewall ? "none" : "";
-        }
-
-    }
-
-    // ==========================================
-    // BUILD QUERY
-    // ==========================================
+    // ==================================================
+    // BUILD API QUERY
+    // ==================================================
 
     function buildQuery() {
-
         const params = new URLSearchParams();
 
-        params.set(
-            "limit",
-            elements.limitFilter.value
-        );
+        const limit = getValue(limitFilter) || "100";
 
-        const search =
-            elements.searchInput.value.trim();
+        params.set("page", currentPage);
+        params.set("limit", limit);
 
-        const interfaceName =
-            elements.interfaceFilter?.value || "";
-
-        const action =
-            elements.actionFilter.value;
-
-        const protocol =
-            elements.protocolFilter?.value || "";
-
-        const severity =
-            elements.severityFilter.value;
+        const search = getValue(searchInput);
+        const action = getValue(actionFilter);
+        const interfaceName = getValue(interfaceFilter);
+        const protocol = getValue(protocolFilter);
+        const severity = getValue(severityFilter);
 
         if (search) {
             params.set("search", search);
-        }
-
-        if (
-            interfaceName &&
-            currentTab !== "system"
-        ) {
-            params.set("interface", interfaceName);
         }
 
         if (
@@ -266,6 +198,13 @@ document.addEventListener("DOMContentLoaded", () => {
             currentTab !== "system"
         ) {
             params.set("action", action);
+        }
+
+        if (
+            interfaceName &&
+            currentTab !== "system"
+        ) {
+            params.set("interface", interfaceName);
         }
 
         if (
@@ -282,46 +221,43 @@ document.addEventListener("DOMContentLoaded", () => {
             params.set("severity", severity);
         }
 
-        return params;
-
+        return params.toString();
     }
 
-    // ==========================================
+    // ==================================================
     // FETCH LOGS
-    // ==========================================
+    // ==================================================
 
     async function fetchLogs() {
+        if (loading) return;
+
+        const endpoint = API[currentTab];
+
+        if (!endpoint) return;
+
+        loading = true;
+
+        const thisRequestId = ++requestId;
 
         if (requestController) {
             requestController.abort();
         }
 
-        const controller = new AbortController();
+        requestController = new AbortController();
 
-        requestController = controller;
-
-        const currentRequestId = ++requestId;
-
-        loading = true;
-
-        updateStatus();
-
-        elements.refreshButton.disabled = true;
+        setStatus("Loading logs...", "loading");
 
         try {
-
-            const params = buildQuery();
+            const query = buildQuery();
 
             const response = await fetch(
-                `${API[currentTab]}?${params.toString()}`,
+                `${endpoint}?${query}`,
                 {
                     method: "GET",
-
                     headers: {
                         "Accept": "application/json"
                     },
-
-                    signal: controller.signal
+                    signal: requestController.signal
                 }
             );
 
@@ -335,450 +271,390 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (!result.success) {
                 throw new Error(
-                    result.message || "Unable to retrieve logs."
+                    result.message || "Failed to load logs"
                 );
             }
 
-            if (!Array.isArray(result.logs)) {
-                throw new Error("Invalid log response.");
-            }
-
-            if (currentRequestId !== requestId) {
+            if (thisRequestId !== requestId) {
                 return;
             }
 
-            logs = result.logs;
+            // Backend pagination response
+            logs = Array.isArray(result.logs)
+                ? result.logs
+                : [];
 
-            currentPage = 1;
+            currentPage = Number(result.page) || 1;
+            totalPages = Number(result.totalPages) || 1;
+            totalLogs = Number(result.total) || 0;
 
             renderLogs();
+            updatePagination();
 
-            elements.lastUpdated.textContent =
-                new Date().toLocaleTimeString();
+            if (logCount) {
+                logCount.textContent = totalLogs;
+            }
+
+            if (lastUpdated) {
+                lastUpdated.textContent =
+                    new Date().toLocaleTimeString();
+            }
+
+            setStatus("Connected", "success");
 
         } catch (error) {
-
             if (error.name === "AbortError") {
                 return;
             }
 
-            if (currentRequestId !== requestId) {
-                return;
-            }
+            console.error("[LOG ERROR]", error);
 
-            console.error("[NETWALL LOG]", error);
-
-            elements.tableBody.innerHTML = `
-                <tr>
-                    <td colspan="9" class="empty-log">
-                        Unable to load logs.
-                    </td>
-                </tr>
-            `;
+            setStatus("Failed to load logs", "error");
 
         } finally {
-
-            if (currentRequestId === requestId) {
-
+            if (thisRequestId === requestId) {
                 loading = false;
-
-                elements.refreshButton.disabled = false;
-
-                updateStatus();
-
             }
-
         }
-
     }
 
-    // ==========================================
+    // ==================================================
     // RENDER LOGS
-    // ==========================================
+    // ==================================================
 
     function renderLogs() {
+        if (!logTableBody) return;
 
-        const limit = Number(
-            elements.limitFilter.value
-        );
+        logTableBody.innerHTML = "";
 
-        const totalPages = Math.max(
-            1,
-            Math.ceil(logs.length / limit)
-        );
-
-        if (currentPage > totalPages) {
-            currentPage = totalPages;
-        }
-
-        const start =
-            (currentPage - 1) * limit;
-
-        const pageLogs =
-            logs.slice(start, start + limit);
-
-        elements.logCount.textContent =
-            logs.length;
-
-        elements.pageInfo.textContent =
-            `Page ${currentPage} / ${totalPages}`;
-
-        elements.previousButton.disabled =
-            currentPage <= 1;
-
-        elements.nextButton.disabled =
-            currentPage >= totalPages;
-
-        if (pageLogs.length === 0) {
-
-            elements.tableBody.innerHTML = `
+        if (!logs.length) {
+            logTableBody.innerHTML = `
                 <tr>
-                    <td colspan="9" class="empty-log">
+                    <td colspan="9" class="empty-state">
                         No logs found.
                     </td>
                 </tr>
             `;
 
             return;
-
         }
 
-        elements.tableBody.innerHTML =
-            pageLogs.map(log => {
+        logs.forEach(log => {
+            const row = document.createElement("tr");
 
-                const type =
-                    normalizeValue(log.type) || "-";
-
-                const severity =
-                    normalizeValue(getLogSeverity(log)) || "-";
-
-                const action =
-                    normalizeValue(getLogAction(log)) || "-";
-
-                const interfaceName =
-                    getLogInterface(log);
-
-                const protocol =
-                    normalizeValue(getLogProtocol(log)) || "-";
-
-                const timestamp =
-                    getLogTime(log);
-
-                const source =
-                    log.source || "";
-
-                const destination =
-                    log.destination || "";
-
-                const message =
-                    log.message || "";
-
-                const safeType =
-                    escapeHTML(type);
-
-                const safeSeverity =
-                    escapeHTML(severity);
-
-                const safeAction =
-                    escapeHTML(action);
-
-                return `
-                    <tr>
-
-                        <td>
-                            ${formatTime(timestamp)}
-                        </td>
-
-                        <td>
-                            <span class="log-type ${safeType}">
-                                ${safeType}
-                            </span>
-                        </td>
-
-                        <td>
-                            <span class="severity ${safeSeverity}">
-                                ${safeSeverity}
-                            </span>
-                        </td>
-
-                        <td>
-                            ${getValue(interfaceName)}
-                        </td>
-
-                        <td>
-                            ${getValue(source)}
-                        </td>
-
-                        <td>
-                            ${getValue(destination)}
-                        </td>
-
-                        <td>
-                            ${escapeHTML(protocol)}
-                        </td>
-
-                        <td>
-                            <span class="log-action ${safeAction}">
-                                ${safeAction}
-                            </span>
-                        </td>
-
-                        <td>
-                            ${getValue(message)}
-                        </td>
-
-                    </tr>
-                `;
-
-            }).join("");
-
-    }
-
-    // ==========================================
-    // TAB SWITCHING
-    // ==========================================
-
-    function switchTab(tab) {
-
-        if (!API[tab]) {
-            return;
-        }
-
-        if (currentTab === tab) {
-            return;
-        }
-
-        currentTab = tab;
-
-        currentPage = 1;
-
-        elements.tabs.forEach(button => {
-
-            button.classList.toggle(
-                "active",
-                button.dataset.tab === tab
+            const time = formatTime(getLogTime(log));
+            const type = normalizeValue(getLogType(log));
+            const severity = normalizeValue(getLogSeverity(log));
+            const interfaceName = normalizeValue(
+                getLogInterface(log)
             );
 
+            const source = normalizeValue(
+                log.source || log.src
+            );
+
+            const destination = normalizeValue(
+                log.destination || log.dst
+            );
+
+            const protocol = normalizeValue(
+                getLogProtocol(log)
+            );
+
+            const action = normalizeValue(
+                getLogAction(log)
+            );
+
+            const message = normalizeValue(
+                getLogMessage(log)
+            );
+
+            row.innerHTML = `
+                <td>${escapeHTML(time)}</td>
+
+                <td>
+                    <span class="log-type">
+                        ${escapeHTML(type)}
+                    </span>
+                </td>
+
+                <td>
+                    <span class="severity-badge severity-${escapeHTML(severity)}">
+                        ${escapeHTML(severity)}
+                    </span>
+                </td>
+
+                <td>${escapeHTML(interfaceName)}</td>
+
+                <td>${escapeHTML(source)}</td>
+
+                <td>${escapeHTML(destination)}</td>
+
+                <td>${escapeHTML(protocol)}</td>
+
+                <td>
+                    <span class="action-badge action-${escapeHTML(action)}">
+                        ${escapeHTML(action)}
+                    </span>
+                </td>
+
+                <td class="log-message">
+                    ${escapeHTML(message)}
+                </td>
+            `;
+
+            logTableBody.appendChild(row);
+        });
+    }
+
+    // ==================================================
+    // PAGINATION
+    // ==================================================
+
+    function updatePagination() {
+        if (pageInfo) {
+            pageInfo.textContent =
+                `Page ${currentPage} of ${totalPages}`;
+        }
+
+        if (previousButton) {
+            previousButton.disabled =
+                currentPage <= 1 || loading;
+        }
+
+        if (nextButton) {
+            nextButton.disabled =
+                currentPage >= totalPages || loading;
+        }
+    }
+
+    function goToPreviousPage() {
+        if (loading || currentPage <= 1) return;
+
+        currentPage--;
+
+        fetchLogs();
+    }
+
+    function goToNextPage() {
+        if (loading || currentPage >= totalPages) return;
+
+        currentPage++;
+
+        fetchLogs();
+    }
+
+    // ==================================================
+    // FILTER VISIBILITY
+    // ==================================================
+
+    function updateFilterVisibility() {
+        const isOverview = currentTab === "overview";
+        const isFirewall = currentTab === "firewall";
+        const isSystem = currentTab === "system";
+
+        if (interfaceFilterGroup) {
+            interfaceFilterGroup.style.display =
+                isSystem ? "none" : "";
+        }
+
+        if (actionFilterGroup) {
+            actionFilterGroup.style.display =
+                isSystem ? "none" : "";
+        }
+
+        if (protocolFilterGroup) {
+            protocolFilterGroup.style.display =
+                isSystem ? "none" : "";
+        }
+
+        if (severityFilterGroup) {
+            severityFilterGroup.style.display =
+                isFirewall ? "none" : "";
+        }
+
+        if (!isOverview && !isFirewall && !isSystem) {
+            return;
+        }
+    }
+
+    // ==================================================
+    // TAB SWITCHING
+    // ==================================================
+
+    function switchTab(tab) {
+        if (!API[tab]) return;
+
+        currentTab = tab;
+        currentPage = 1;
+
+        tabs.forEach(button => {
+            const active =
+                button.dataset.tab === currentTab;
+
+            button.classList.toggle("active", active);
         });
 
         updateFilterVisibility();
 
         fetchLogs();
-
     }
 
-    elements.tabs.forEach(button => {
-
-        button.addEventListener("click", () => {
-
-            switchTab(button.dataset.tab);
-
-        });
-
-    });
-
-    // ==========================================
-    // PAUSE / RESUME
-    // ==========================================
-
-    elements.pauseButton.addEventListener(
-        "click",
-        () => {
-
-            paused = !paused;
-
-            elements.pauseButton.textContent =
-                paused ? "Resume" : "Pause";
-
-            updateStatus();
-
-        }
-    );
-
-    // ==========================================
-    // MANUAL REFRESH
-    // ==========================================
-
-    elements.refreshButton.addEventListener(
-        "click",
-        () => {
-
-            fetchLogs();
-
-        }
-    );
-
-    // ==========================================
+    // ==================================================
     // FILTER EVENTS
-    // ==========================================
+    // ==================================================
 
-    elements.searchInput.addEventListener(
-        "input",
-        () => {
+    function applyFilters() {
+        currentPage = 1;
 
-            clearTimeout(searchTimeout);
-
-            searchTimeout = setTimeout(() => {
-
-                fetchLogs();
-
-            }, 400);
-
-        }
-    );
-
-    if (elements.interfaceFilter) {
-
-        elements.interfaceFilter.addEventListener(
-            "change",
-            () => {
-
-                fetchLogs();
-
-            }
-        );
-
+        fetchLogs();
     }
 
-    elements.actionFilter.addEventListener(
-        "change",
-        fetchLogs
-    );
+    function clearFilters() {
+        if (searchInput) {
+            searchInput.value = "";
+        }
 
-    if (elements.protocolFilter) {
+        if (actionFilter) {
+            actionFilter.value = "";
+        }
 
-        elements.protocolFilter.addEventListener(
-            "change",
-            fetchLogs
-        );
+        if (interfaceFilter) {
+            interfaceFilter.value = "";
+        }
 
+        if (protocolFilter) {
+            protocolFilter.value = "";
+        }
+
+        if (severityFilter) {
+            severityFilter.value = "";
+        }
+
+        if (limitFilter) {
+            limitFilter.value = "100";
+        }
+
+        currentPage = 1;
+
+        fetchLogs();
     }
 
-    elements.severityFilter.addEventListener(
-        "change",
-        fetchLogs
-    );
-
-    elements.limitFilter.addEventListener(
-        "change",
-        () => {
-
-            currentPage = 1;
-
-            fetchLogs();
-
-        }
-    );
-
-    // ==========================================
-    // CLEAR FILTERS
-    // ==========================================
-
-    elements.clearFilterButton.addEventListener(
-        "click",
-        () => {
-
-            elements.searchInput.value = "";
-
-            if (elements.interfaceFilter) {
-                elements.interfaceFilter.value = "";
-            }
-
-            elements.actionFilter.value = "";
-
-            if (elements.protocolFilter) {
-                elements.protocolFilter.value = "";
-            }
-
-            elements.severityFilter.value = "";
-
-            elements.limitFilter.value = "100";
-
-            currentPage = 1;
-
-            fetchLogs();
-
-        }
-    );
-
-    // ==========================================
-    // PAGINATION
-    // ==========================================
-
-    elements.previousButton.addEventListener(
-        "click",
-        () => {
-
-            if (currentPage > 1) {
-
-                currentPage--;
-
-                renderLogs();
-
-            }
-
-        }
-    );
-
-    elements.nextButton.addEventListener(
-        "click",
-        () => {
-
-            const limit = Number(
-                elements.limitFilter.value
-            );
-
-            const totalPages = Math.ceil(
-                logs.length / limit
-            );
-
-            if (currentPage < totalPages) {
-
-                currentPage++;
-
-                renderLogs();
-
-            }
-
-        }
-    );
-
-    // ==========================================
+    // ==================================================
     // AUTO REFRESH
-    // ==========================================
+    // ==================================================
 
-    refreshTimer = setInterval(() => {
+    function startAutoRefresh() {
+        stopAutoRefresh();
 
-        if (!paused && !loading) {
+        refreshTimer = setInterval(() => {
+            if (!paused && !loading) {
+                fetchLogs();
+            }
+        }, REFRESH_INTERVAL);
+    }
 
+    function stopAutoRefresh() {
+        if (refreshTimer) {
+            clearInterval(refreshTimer);
+            refreshTimer = null;
+        }
+    }
+
+    function togglePause() {
+        paused = !paused;
+
+        if (pauseButton) {
+            pauseButton.textContent = paused
+                ? "Resume"
+                : "Pause";
+
+            pauseButton.classList.toggle(
+                "paused",
+                paused
+            );
+        }
+
+        if (paused) {
+            setStatus("Auto refresh paused", "warning");
+        } else {
+            setStatus("Connected", "success");
             fetchLogs();
-
         }
+    }
 
-    }, REFRESH_INTERVAL);
+    // ==================================================
+    // EVENT LISTENERS
+    // ==================================================
 
-    // ==========================================
-    // CLEANUP
-    // ==========================================
-
-    window.addEventListener("beforeunload", () => {
-
-        clearInterval(refreshTimer);
-
-        clearTimeout(searchTimeout);
-
-        if (requestController) {
-            requestController.abort();
-        }
-
+    tabs.forEach(button => {
+        button.addEventListener("click", () => {
+            switchTab(button.dataset.tab);
+        });
     });
 
-    // ==========================================
+    if (pauseButton) {
+        pauseButton.addEventListener(
+            "click",
+            togglePause
+        );
+    }
+
+    if (refreshButton) {
+        refreshButton.addEventListener("click", () => {
+            fetchLogs();
+        });
+    }
+
+    if (searchInput) {
+        searchInput.addEventListener("keydown", event => {
+            if (event.key === "Enter") {
+                applyFilters();
+            }
+        });
+    }
+
+    [
+        actionFilter,
+        interfaceFilter,
+        protocolFilter,
+        severityFilter,
+        limitFilter
+    ].forEach(element => {
+        if (!element) return;
+
+        element.addEventListener("change", applyFilters);
+    });
+
+    if (clearButton) {
+        clearButton.addEventListener(
+            "click",
+            clearFilters
+        );
+    }
+
+    if (previousButton) {
+        previousButton.addEventListener(
+            "click",
+            goToPreviousPage
+        );
+    }
+
+    if (nextButton) {
+        nextButton.addEventListener(
+            "click",
+            goToNextPage
+        );
+    }
+
+    // ==================================================
     // INITIALIZATION
-    // ==========================================
+    // ==================================================
 
     updateFilterVisibility();
 
     fetchLogs();
+
+    startAutoRefresh();
 
 });
