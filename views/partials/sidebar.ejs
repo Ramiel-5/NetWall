@@ -12,23 +12,23 @@
 
         <nav class="sidebar-nav">
 
-            <div class="sidebar-section">Status</div>
+
 
             <a href="/" class="sidebar-link <%= currentPage === 'dashboard' ? 'active' : '' %>">
                 <span class="nav-icon">◈</span>
                 <span>Dashboard</span>
             </a>
 
-            <div class="sidebar-section">Interfaces</div>
+        
 
             <a id="assignment-link" href="/interfaces" class="sidebar-link <%= isAssignmentPage ? 'active' : '' %>">
                 <span class="nav-icon">▦</span>
                 <span>Configuration</span>
             </a>
 
-            <div id="logical-interface-list"></div>
+           
 
-            <div class="sidebar-section">Firewall</div>
+   
 
             <a href="/firewall" class="sidebar-link <%= currentPage === 'firewall' ? 'active' : '' %>">
                 <span class="nav-icon">⬡</span>
@@ -40,7 +40,7 @@
                 <span>NAT</span>
             </a>
 
-            <div class="sidebar-section">Diagnostics</div>
+  
 
             <a href="/routes" class="sidebar-link <%= currentPage === 'routes' ? 'active' : '' %>">
                 <span class="nav-icon">⇢</span>
@@ -50,9 +50,6 @@
             <a href="/arp" class="sidebar-link <%= currentPage === 'arp' ? 'active' : '' %>">
                 <span class="nav-icon">⌘</span>
                 <span>ARP Table</span>
-            </a>
-            <a href="/packet-capture" class="<%= activePage === 'packet-capture' ? 'active' : '' %>">
-                <span>Packet Capture</span>
             </a>
 
             <!-- <a href="/logs"
