@@ -229,94 +229,92 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     async function fetchLogs() {
-        if (loading) return;
+    if (loading) return;
 
-        const endpoint = API[currentTab];
+    const endpoint = API[currentTab];
 
-        if (!endpoint) return;
+    if (!endpoint) return;
 
-        loading = true;
+    loading = true;
 
-        const thisRequestId = ++requestId;
+    const thisRequestId = ++requestId;
 
-        if (requestController) {
-            requestController.abort();
+    if (requestController) {
+        requestController.abort();
+    }
+
+    requestController = new AbortController();
+
+    updatePagination();
+    setStatus("Loading logs...", "loading");
+
+    try {
+        const query = buildQuery();
+
+        const response = await fetch(
+            `${endpoint}?${query}`,
+            {
+                method: "GET",
+                headers: {
+                    "Accept": "application/json"
+                },
+                signal: requestController.signal
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
         }
 
-        requestController = new AbortController();
+        const result = await response.json();
 
-        setStatus("Loading logs...", "loading");
-
-        try {
-            const query = buildQuery();
-
-            const response = await fetch(
-                `${endpoint}?${query}`,
-                {
-                    method: "GET",
-                    headers: {
-                        "Accept": "application/json"
-                    },
-                    signal: requestController.signal
-                }
+        if (!result.success) {
+            throw new Error(
+                result.message || "Failed to load logs"
             );
+        }
 
-            if (!response.ok) {
-                throw new Error(
-                    `HTTP ${response.status}`
-                );
-            }
+        if (thisRequestId !== requestId) {
+            return;
+        }
 
-            const result = await response.json();
+        logs = Array.isArray(result.logs)
+            ? result.logs
+            : [];
 
-            if (!result.success) {
-                throw new Error(
-                    result.message || "Failed to load logs"
-                );
-            }
+        currentPage = Number(result.page) || 1;
+        totalPages = Number(result.totalPages) || 1;
+        totalLogs = Number(result.total) || 0;
 
-            if (thisRequestId !== requestId) {
-                return;
-            }
+        renderLogs();
 
-            // Backend pagination response
-            logs = Array.isArray(result.logs)
-                ? result.logs
-                : [];
+        if (logCount) {
+            logCount.textContent = totalLogs;
+        }
 
-            currentPage = Number(result.page) || 1;
-            totalPages = Number(result.totalPages) || 1;
-            totalLogs = Number(result.total) || 0;
+        if (lastUpdated) {
+            lastUpdated.textContent =
+                new Date().toLocaleTimeString();
+        }
 
-            renderLogs();
+        setStatus("Connected", "success");
+
+    } catch (error) {
+        if (error.name === "AbortError") {
+            return;
+        }
+
+        console.error("[LOG ERROR]", error);
+
+        setStatus("Failed to load logs", "error");
+
+    } finally {
+        if (thisRequestId === requestId) {
+            loading = false;
             updatePagination();
-
-            if (logCount) {
-                logCount.textContent = totalLogs;
-            }
-
-            if (lastUpdated) {
-                lastUpdated.textContent =
-                    new Date().toLocaleTimeString();
-            }
-
-            setStatus("Connected", "success");
-
-        } catch (error) {
-            if (error.name === "AbortError") {
-                return;
-            }
-
-            console.error("[LOG ERROR]", error);
-
-            setStatus("Failed to load logs", "error");
-
-        } finally {
-            if (thisRequestId === requestId) {
-                loading = false;
-            }
         }
     }
+}
 
     // ==================================================
     // RENDER LOGS
