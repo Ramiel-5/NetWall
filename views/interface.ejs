@@ -3,574 +3,465 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>Firewall Rules - NetWall</title>
-
+    <title>Interfaces - NetWall</title>
     <link rel="stylesheet" href="/css/style.css">
-    <link rel="stylesheet" href="/css/firewall.css">
 </head>
 
 <body>
+    <%
+        const currentConfig = config || {};
+        const ipv4 = currentConfig.ipv4 || {};
+        const ipv6 = currentConfig.ipv6 || {};
+        const dns = currentConfig.dns || {};
+        const dnsAddresses = Array.isArray(dns.addresses) && dns.addresses.length
+            ? dns.addresses
+            : [""];
+    %>
 
-    <%- include("partials/sidebar", {
-        activePage: "firewall",
-        interfaces
-    }) %>
+    <%- include("partials/sidebar", { activePage: "interfaces", interfaces }) %>
 
-    <main class="content firewall-page">
-
-        <!-- ==========================================
-             PAGE HEADER
-        =========================================== -->
-
+    <main class="content interface-page">
         <header class="page-header">
-
             <div>
-                <div class="breadcrumb">Firewall / Rules</div>
-
-                <h1>Firewall Rules</h1>
-
-                <p>
-                    Manage traffic filtering rules for your network interfaces.
-                </p>
+                <div class="breadcrumb">Configuration / Interfaces</div>
+                <h1>Interfaces</h1>
+                <p>Configure physical network interfaces and Netplan settings.</p>
             </div>
 
-            <div class="firewall-header-actions">
-
-                <button
-                    id="refresh-button"
-                    class="secondary-button"
-                    type="button">
-                    Refresh
-                </button>
-
-                <button
-                    id="apply-button"
-                    class="primary-button"
-                    type="button">
+            <div class="interface-header-actions">
+                <button type="button" id="apply-button" class="primary-button">
                     Apply Changes
                 </button>
-
             </div>
-
         </header>
 
-
-        <!-- ==========================================
-             FIREWALL SECTION
-        =========================================== -->
-
-        <section class="firewall-section">
-
-            <!-- Interface Tabs -->
-
-            <div class="firewall-tabs" id="firewall-tabs">
-
-                <button
-                    type="button"
-                    class="firewall-tab active"
-                    data-tab="floating">
-                    Floating
-                </button>
-
-                <% interfaces.forEach(item => { %>
-
-                    <button
-                        type="button"
-                        class="firewall-tab"
-                        data-tab="<%= item.name %>">
-                        <%= item.name %>
-                    </button>
-
-                <% }) %>
-
-            </div>
-
-
-            <!-- Toolbar -->
-
-            <div class="firewall-toolbar">
-
+        <section class="settings-section interface-selector-section">
+            <div class="section-header">
                 <div>
-                    <h2 id="active-tab-title">
-                        Floating Rules
-                    </h2>
-
-                    <p id="active-tab-description">
-                        Rules that can match traffic on multiple interfaces.
-                    </p>
+                    <h2>Network Interfaces</h2>
+                    <p>Select a physical interface to view or edit its configuration.</p>
                 </div>
-
-                <button
-                    type="button"
-                    id="add-rule-button"
-                    class="primary-button">
-                    + Add Rule
-                </button>
-
             </div>
 
-
-            <!-- Rules Table -->
-
-            <div class="table-container firewall-table-container">
-
-                <table class="firewall-table">
-
-                    <thead>
-                        <tr>
-                            <th>Action</th>
-                            <th>Protocol</th>
-                            <th>Source</th>
-                            <th>Source Port</th>
-                            <th>Destination</th>
-                            <th>Dest. Port</th>
-                            <th>Packets</th>
-                            <th>Bytes</th>
-                            <th>Description</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-
-                    <tbody id="firewall-rules-body">
-
-                        <tr>
-                            <td colspan="10" class="table-empty">
-                                Loading firewall rules...
-                            </td>
-                        </tr>
-
-                    </tbody>
-
-                </table>
-
+            <div class="interface-tabs" role="tablist" aria-label="Network interfaces">
+                <% if (interfaces && interfaces.length) { %>
+                    <% interfaces.forEach((name) => { %>
+                        <button
+                            type="button"
+                            class="interface-tab <%= name === selectedInterface ? 'active' : '' %>"
+                            data-interface-name="<%= name %>"
+                            role="tab"
+                            aria-selected="<%= name === selectedInterface ? 'true' : 'false' %>"
+                            aria-pressed="<%= name === selectedInterface ? 'true' : 'false' %>">
+                            <span class="interface-tab-indicator"></span>
+                            <%= name %>
+                        </button>
+                    <% }) %>
+                <% } else { %>
+                    <p class="interface-empty">No physical network interfaces were detected.</p>
+                <% } %>
             </div>
-
         </section>
 
+        <section
+            id="interface-configuration"
+            class="interface-configuration"
+            data-interface-name="<%= selectedInterface || '' %>">
 
-        <!-- ==========================================
-             STATUS
-        =========================================== -->
+            <div class="interface-config-heading">
+                <div>
+                    <div class="breadcrumb">Selected interface</div>
+                    <h2 id="selected-interface-name"><%= selectedInterface || 'No interface selected' %></h2>
+                </div>
+                <span class="interface-config-note">
+                    Changes are saved to Netplan configuration
+                </span>
+            </div>
 
-        <p
-            id="firewall-status"
-            class="status"
+            <% if (selectedInterface) { %>
+                <form
+                    id="interface-config-form"
+                    data-interface-name="<%= selectedInterface %>"
+                    autocomplete="off">
+
+                    <!-- GENERAL CONFIGURATION -->
+                    <section class="settings-section">
+                        <div class="section-header">
+                            <div>
+                                <h2>General Configuration</h2>
+                                <p>Basic settings for this physical interface.</p>
+                            </div>
+                        </div>
+
+                        <div class="interface-form-grid">
+                            <div class="form-field interface-toggle-field">
+                                <label for="enabled">Enable interface</label>
+
+                                <label class="switch-control">
+                                    <input
+                                        type="checkbox"
+                                        id="enabled"
+                                        <%= currentConfig.enabled !== false ? 'checked' : '' %>>
+
+                                    <span class="switch-slider"></span>
+                                    <span class="switch-label">Enabled</span>
+                                </label>
+                            </div>
+
+                            <label class="form-field" for="description">
+                                <span>Description</span>
+                                <input
+                                    type="text"
+                                    id="description"
+                                    maxlength="120"
+                                    placeholder="Optional interface description"
+                                    value="<%= currentConfig.description || '' %>">
+                            </label>
+
+                            <label class="form-field" for="macAddress">
+                                <span>MAC Address</span>
+                                <input
+                                    type="text"
+                                    id="macAddress"
+                                    placeholder="00:11:22:33:44:55"
+                                    value="<%= currentConfig.macAddress || '' %>">
+
+                                <small>
+                                    Leave empty to use the hardware MAC address.
+                                </small>
+                            </label>
+
+                            <label class="form-field" for="mtu">
+                                <span>MTU</span>
+                                <input
+                                    type="number"
+                                    id="mtu"
+                                    min="576"
+                                    max="9000"
+                                    value="<%= currentConfig.mtu || 1500 %>">
+                            </label>
+                        </div>
+                    </section>
+
+                    <!-- IPV4 CONFIGURATION -->
+                    <section class="settings-section">
+                        <div class="section-header">
+                            <div>
+                                <h2>IPv4 Configuration</h2>
+                                <p>Configure IPv4 addressing for this interface.</p>
+                            </div>
+                        </div>
+
+                        <div class="interface-form-grid">
+                            <label class="form-field" for="ipv4Type">
+                                <span>IPv4 Configuration Type</span>
+
+                                <select id="ipv4Type">
+                                    <option
+                                        value="none"
+                                        <%= (ipv4.type || 'none') === 'none' ? 'selected' : '' %>>
+                                        None
+                                    </option>
+
+                                    <option
+                                        value="static"
+                                        <%= ipv4.type === 'static' ? 'selected' : '' %>>
+                                        Static IPv4
+                                    </option>
+
+                                    <option
+                                        value="dhcp"
+                                        <%= ipv4.type === 'dhcp' ? 'selected' : '' %>>
+                                        DHCP
+                                    </option>
+                                </select>
+                            </label>
+                        </div>
+
+                        <div
+                            id="static-ipv4-fields"
+                            class="interface-address-fields"
+                            <%= ipv4.type === 'static' ? '' : 'hidden' %>>
+
+                            <label class="form-field" for="ipv4Address">
+                                <span>IPv4 Address</span>
+                                <input
+                                    type="text"
+                                    id="ipv4Address"
+                                    placeholder="192.168.1.1"
+                                    value="<%= ipv4.address || '' %>">
+                            </label>
+
+                            <label class="form-field" for="ipv4Prefix">
+                                <span>Prefix Length</span>
+                                <input
+                                    type="number"
+                                    id="ipv4Prefix"
+                                    min="1"
+                                    max="32"
+                                    value="<%= ipv4.prefix ?? 24 %>">
+                            </label>
+
+                            <label class="form-field" for="ipv4Gateway">
+                                <span>Gateway</span>
+                                <input
+                                    type="text"
+                                    id="ipv4Gateway"
+                                    placeholder="192.168.1.254"
+                                    value="<%= ipv4.gateway || '' %>">
+                            </label>
+                        </div>
+                    </section>
+
+                    <!-- IPV6 CONFIGURATION -->
+                    <section class="settings-section">
+                        <div class="section-header">
+                            <div>
+                                <h2>IPv6 Configuration</h2>
+                                <p>
+                                    Configure IPv6 addressing and Router Advertisement behavior.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="interface-form-grid">
+                            <label class="form-field" for="ipv6Type">
+                                <span>IPv6 Configuration Type</span>
+
+                                <select id="ipv6Type">
+                                    <option
+                                        value="none"
+                                        <%= (ipv6.type || 'none') === 'none' ? 'selected' : '' %>>
+                                        None
+                                    </option>
+
+                                    <option
+                                        value="static"
+                                        <%= ipv6.type === 'static' ? 'selected' : '' %>>
+                                        Static IPv6
+                                    </option>
+
+                                    <option
+                                        value="dhcp6"
+                                        <%= ipv6.type === 'dhcp6' ? 'selected' : '' %>>
+                                        DHCPv6
+                                    </option>
+                                </select>
+                            </label>
+                        </div>
+
+                        <div
+                            id="static-ipv6-fields"
+                            class="interface-address-fields"
+                            <%= ipv6.type === 'static' ? '' : 'hidden' %>>
+
+                            <label class="form-field" for="ipv6Address">
+                                <span>IPv6 Address</span>
+                                <input
+                                    type="text"
+                                    id="ipv6Address"
+                                    placeholder="2001:db8::10"
+                                    value="<%= ipv6.address || '' %>">
+                            </label>
+
+                            <label class="form-field" for="ipv6Prefix">
+                                <span>Prefix Length</span>
+                                <input
+                                    type="number"
+                                    id="ipv6Prefix"
+                                    min="1"
+                                    max="128"
+                                    value="<%= ipv6.prefix ?? 64 %>">
+                            </label>
+
+                            <label class="form-field" for="ipv6Gateway">
+                                <span>Gateway</span>
+                                <input
+                                    type="text"
+                                    id="ipv6Gateway"
+                                    placeholder="2001:db8::1"
+                                    value="<%= ipv6.gateway || '' %>">
+                            </label>
+                        </div>
+
+                        <div class="interface-option-row">
+                            <div>
+                                <strong>Accept Router Advertisements</strong>
+                                <small>
+                                    Allow this interface to receive IPv6 network
+                                    configuration from routers.
+                                </small>
+                            </div>
+
+                            <label class="switch-control">
+                                <input
+                                    type="checkbox"
+                                    id="acceptRa"
+                                    <%= ipv6.acceptRa ? 'checked' : '' %>>
+
+                                <span class="switch-slider"></span>
+                            </label>
+                        </div>
+                    </section>
+
+                    <!-- DNS CONFIGURATION -->
+                    <section class="settings-section">
+                        <div class="section-header">
+                            <div>
+                                <h2>DNS Configuration</h2>
+                                <p>Specify DNS resolver addresses for this interface.</p>
+                            </div>
+
+                            <button
+                                type="button"
+                                id="add-dns-button"
+                                class="secondary-button">
+                                + Add DNS
+                            </button>
+                        </div>
+
+                        <div id="dns-list" class="dns-list">
+                            <% dnsAddresses.forEach(address => { %>
+                                <div class="dns-row">
+                                    <input
+                                        type="text"
+                                        name="dnsAddresses"
+                                        class="dns-address"
+                                        placeholder="1.1.1.1 or 2606:4700:4700::1111"
+                                        value="<%= address %>">
+
+                                    <button
+                                        type="button"
+                                        class="dns-remove-button"
+                                        data-remove-dns>
+                                        Remove
+                                    </button>
+                                </div>
+                            <% }) %>
+                        </div>
+                    </section>
+                </form>
+            <% } else { %>
+                <section class="settings-section interface-no-selection">
+                    <h2>No physical interface available</h2>
+                    <p>
+                        Connect or enable a network adapter, then refresh the page.
+                    </p>
+                </section>
+            <% } %>
+        </section>
+
+        <div
+            id="interface-config-status"
+            class="interface-settings-status"
             role="status"
             aria-live="polite">
-            Loading firewall configuration...
-        </p>
-
+            <%= selectedInterface
+                ? 'Interface configuration loaded.'
+                : 'No interface selected.' %>
+        </div>
     </main>
 
-
-    <!-- ==============================================
-         RULE EDITOR MODAL
-    =============================================== -->
-
-    <div class="firewall-modal hidden" id="rule-modal">
+    <!-- APPLY CONFIRMATION MODAL -->
+    <div id="apply-confirm-modal" class="interface-modal" hidden>
+        <div class="interface-modal-backdrop"></div>
 
         <div
-            class="firewall-modal-backdrop"
-            data-close-modal>
-        </div>
-
-
-        <div
-            class="firewall-modal-content"
+            class="interface-modal-panel"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="rule-modal-title">
+            aria-labelledby="apply-confirm-title">
 
-
-            <!-- Modal Header -->
-
-            <div class="firewall-modal-header">
-
+            <div class="interface-modal-header">
                 <div>
-                    <h2 id="rule-modal-title">
-                        Add Firewall Rule
+                    <span class="modal-eyebrow">Network configuration</span>
+                    <h2 id="apply-confirm-title">
+                        Apply interface changes?
                     </h2>
-
-                    <p>
-                        Configure traffic filtering conditions.
-                    </p>
                 </div>
 
                 <button
                     type="button"
+                    id="cancel-apply-button"
                     class="modal-close"
-                    data-close-modal
                     aria-label="Close">
                     &times;
                 </button>
-
             </div>
 
-
-            <!-- Rule Form -->
-
-            <form id="rule-form">
-
-                <input type="hidden" id="rule-id">
-
-
-                <!-- ==================================
-                     GENERAL
-                =================================== -->
-
-                <div class="firewall-form-grid">
-
-                    <label class="form-field">
-
-                        <span>Action</span>
-
-                        <select id="rule-action" required>
-                            <option value="pass">Pass</option>
-                            <option value="block">Block</option>
-                            <option value="reject">Reject</option>
-                        </select>
-
-                    </label>
-
-
-                    <label class="form-field">
-
-                        <span>Address Family</span>
-
-                        <select id="rule-family">
-                            <option value="any">IPv4 + IPv6</option>
-                            <option value="ipv4">IPv4</option>
-                            <option value="ipv6">IPv6</option>
-                        </select>
-
-                    </label>
-
-
-                    <label class="form-field">
-
-                        <span>Protocol</span>
-
-                        <select id="rule-protocol">
-                            <option value="any">Any</option>
-                            <option value="tcp">TCP</option>
-                            <option value="udp">UDP</option>
-                            <option value="tcp-udp">TCP / UDP</option>
-                            <option value="icmp">ICMP</option>
-                            <option value="icmpv6">ICMPv6</option>
-                        </select>
-
-                    </label>
-
-
-                    <label class="form-field">
-
-                        <span>Description</span>
-
-                        <input
-                            type="text"
-                            id="rule-description"
-                            maxlength="120"
-                            placeholder="Rule description">
-
-                    </label>
-
-                </div>
-
-
-                <!-- ==================================
-                     FLOATING OPTIONS
-                =================================== -->
-
-                <div
-                    id="floating-options"
-                    class="firewall-form-section hidden">
-
-                    <h3>Floating Rule Options</h3>
-
-
-                    <label class="form-field">
-
-                        <span>Direction</span>
-
-                        <select id="rule-direction">
-                            <option value="in">In</option>
-                            <option value="out">Out</option>
-                            <option value="any">Any</option>
-                        </select>
-
-                    </label>
-
-
-                    <div class="form-field">
-
-                        <span>Interfaces</span>
-
-                        <div
-                            id="floating-interface-list"
-                            class="interface-checkbox-list">
-
-                            <% interfaces.forEach(item => { %>
-
-                                <label>
-
-                                    <input
-                                        type="checkbox"
-                                        name="floating-interface"
-                                        value="<%= item.name %>">
-
-                                    <span>
-                                        <%= item.name %>
-                                    </span>
-
-                                </label>
-
-                            <% }) %>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-                <!-- ==================================
-                     SOURCE
-                =================================== -->
-
-                <div class="firewall-form-section">
-
-                    <h3>Source</h3>
-
-                    <div class="firewall-form-grid">
-
-
-                        <label class="form-field">
-
-                            <span>Type</span>
-
-                            <select id="source-type">
-                                <option value="any">Any</option>
-                                <option value="host">Single Host</option>
-                                <option value="network">Network</option>
-                                <option value="range">Address Range</option>
-                            </select>
-
-                        </label>
-
-
-                        <label
-                            class="form-field"
-                            id="source-address-field">
-
-                            <span>Address / Network</span>
-
-                            <input
-                                type="text"
-                                id="source-address"
-                                placeholder="192.168.1.10 or 192.168.1.0/24">
-
-                        </label>
-
-
-                        <label
-                            class="form-field hidden"
-                            id="source-start-field">
-
-                            <span>Start Address</span>
-
-                            <input
-                                type="text"
-                                id="source-start">
-
-                        </label>
-
-
-                        <label
-                            class="form-field hidden"
-                            id="source-end-field">
-
-                            <span>End Address</span>
-
-                            <input
-                                type="text"
-                                id="source-end">
-
-                        </label>
-
-
-                        <label class="form-field">
-
-                            <span>Source Port</span>
-
-                            <input
-                                type="number"
-                                id="source-port"
-                                min="1"
-                                max="65535"
-                                placeholder="Any">
-
-                        </label>
-
-                    </div>
-
-                </div>
-
-
-                <!-- ==================================
-                     DESTINATION
-                =================================== -->
-
-                <div class="firewall-form-section">
-
-                    <h3>Destination</h3>
-
-                    <div class="firewall-form-grid">
-
-
-                        <label class="form-field">
-
-                            <span>Type</span>
-
-                            <select id="destination-type">
-                                <option value="any">Any</option>
-                                <option value="host">Single Host</option>
-                                <option value="network">Network</option>
-                                <option value="range">Address Range</option>
-                            </select>
-
-                        </label>
-
-
-                        <label
-                            class="form-field"
-                            id="destination-address-field">
-
-                            <span>Address / Network</span>
-
-                            <input
-                                type="text"
-                                id="destination-address"
-                                placeholder="192.168.1.10 or 192.168.1.0/24">
-
-                        </label>
-
-
-                        <label
-                            class="form-field hidden"
-                            id="destination-start-field">
-
-                            <span>Start Address</span>
-
-                            <input
-                                type="text"
-                                id="destination-start">
-
-                        </label>
-
-
-                        <label
-                            class="form-field hidden"
-                            id="destination-end-field">
-
-                            <span>End Address</span>
-
-                            <input
-                                type="text"
-                                id="destination-end">
-
-                        </label>
-
-
-                        <label class="form-field">
-
-                            <span>Destination Port</span>
-
-                            <input
-                                type="number"
-                                id="destination-port"
-                                min="1"
-                                max="65535"
-                                placeholder="Any">
-
-                        </label>
-
-                    </div>
-
-                </div>
-
-
-                <!-- ==================================
-                     OPTIONS
-                =================================== -->
-
-                <div class="firewall-form-section">
-
-                    <h3>Options</h3>
-
-                    <div class="firewall-form-grid">
-
-
-                        <label class="form-checkbox">
-
-                            <input
-                                type="checkbox"
-                                id="rule-enabled"
-                                checked>
-
-                            <span>Enable Rule</span>
-
-                        </label>
-
-
-                        <label class="form-checkbox">
-
-                            <input
-                                type="checkbox"
-                                id="rule-log">
-
-                            <span>Log Packets</span>
-
-                        </label>
-
-                    </div>
-
-                </div>
-
-
-                <!-- ==================================
-                     MODAL FOOTER
-                =================================== -->
-
-                <div class="firewall-modal-footer">
-
-                    <button
-                        type="button"
-                        class="secondary-button"
-                        data-close-modal>
-                        Cancel
-                    </button>
-
-                    <button
-                        type="submit"
-                        class="primary-button">
-                        Save Rule
-                    </button>
-
-                </div>
-
-            </form>
-
+            <p>
+                Netplan will apply the new configuration to
+                <strong id="confirm-interface-name"><%= selectedInterface || '' %></strong>.
+                Network connectivity may be interrupted temporarily.
+            </p>
+
+            <div class="interface-modal-actions">
+                <button
+                    type="button"
+                    id="cancel-apply-button-secondary"
+                    class="secondary-button"
+                    onclick="document.getElementById('cancel-apply-button').click()">
+                    Cancel
+                </button>
+
+                <button
+                    type="button"
+                    id="confirm-apply-button"
+                    class="primary-button">
+                    Save &amp; Apply
+                </button>
+            </div>
         </div>
-
     </div>
 
+    <!-- APPLY RESULT MODAL -->
+    <div id="apply-result-modal" class="interface-modal" hidden>
+        <div class="interface-modal-backdrop"></div>
 
-    <!-- ==============================================
-         JAVASCRIPT
-    =============================================== -->
+        <div
+            class="interface-modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="apply-result-title">
 
-    <script src="/js/firewall.js" defer></script>
+            <div class="interface-modal-header">
+                <div>
+                    <span class="modal-eyebrow">Connection verification</span>
+                    <h2 id="apply-result-title">
+                        Confirm network connectivity
+                    </h2>
+                </div>
+            </div>
 
+            <p>
+                Netplan has applied the configuration. Confirm that the network
+                is still reachable before the timer expires. Otherwise,
+                NetWall will roll back the change.
+            </p>
+
+            <div class="apply-countdown">
+                <span id="apply-countdown">120</span>
+                <small>seconds remaining</small>
+            </div>
+
+            <div class="interface-modal-actions">
+                <button
+                    type="button"
+                    id="reject-apply-button"
+                    class="danger-button">
+                    Revert Changes
+                </button>
+
+                <button
+                    type="button"
+                    id="keep-apply-button"
+                    class="primary-button">
+                    Keep Configuration
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/js/interface-config.js"></script>
 </body>
 </html>
