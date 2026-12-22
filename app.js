@@ -26,7 +26,6 @@ const interfacesRouter = require("./routes/interfaces");
 const firewallRouter = require("./routes/firewall");
 const arpRouter = require("./routes/arp");
 const natRouter = require("./routes/nat");
-const packetCaptureRouter = require("./routes/packetCapture");
 const logRouter = require("./routes/log");
 
 // ==========================================
@@ -74,7 +73,6 @@ const routers = [
     ["/firewall", firewallRouter],
     ["/arp", arpRouter],
     ["/nat", natRouter],
-    ["/packet-capture", packetCaptureRouter],
     ["/log", logRouter]
 ];
 
