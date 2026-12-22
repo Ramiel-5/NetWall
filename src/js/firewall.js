@@ -183,11 +183,11 @@ document.addEventListener("DOMContentLoaded", () => {
     // LOAD FIREWALL DATA
     // ==================================================
 
-    async function loadFirewallData() {
+    async function loadFirewallData(force = false) {
         if (
             saving ||
             applying ||
-            !modal.classList.contains("hidden")
+            (!force && !modal.classList.contains("hidden"))
         ) {
             return;
         }
@@ -245,7 +245,6 @@ document.addEventListener("DOMContentLoaded", () => {
             return false;
         }
 
-        // Capture the current tab and rules before sending.
         const tab = activeTab;
         const rules = [...currentRules()];
 
@@ -268,7 +267,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 throw new Error("Server returned invalid rules.");
             }
 
-            // Update the correct tab.
             if (tab === "floating") {
                 firewallData.floating = result.rules;
             } else {
@@ -313,11 +311,14 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         applying = true;
+
         applyButton.disabled = true;
         addButton.disabled = true;
         refreshButton.disabled = true;
 
         setStatus("Applying firewall rules...");
+
+        let applySuccess = false;
 
         try {
             const result = await request("/firewall/api/apply", {
@@ -325,12 +326,12 @@ document.addEventListener("DOMContentLoaded", () => {
                 body: JSON.stringify({})
             });
 
+            applySuccess = true;
+
             setStatus(
                 result.message || "Firewall rules applied successfully.",
                 "success"
             );
-
-            await loadFirewallData();
 
         } catch (error) {
             console.error("[NetWall] Apply failed:", error);
@@ -339,9 +340,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
         } finally {
             applying = false;
+
             applyButton.disabled = false;
             addButton.disabled = false;
             refreshButton.disabled = false;
+        }
+
+        // Refresh counters and configuration after Apply.
+        if (applySuccess) {
+            await loadFirewallData(true);
         }
     }
 
@@ -367,7 +374,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     function switchTab(tab) {
-        // Prevent switching while saving or applying.
         if (saving || applying) {
             return;
         }
@@ -692,9 +698,6 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("rule-enabled").checked =
             rule ? rule.enabled !== false : true;
 
-        document.getElementById("rule-log").checked =
-            rule?.log === true;
-
         document.getElementById("rule-modal-title").textContent =
             rule ? "Edit Firewall Rule" : "Add Firewall Rule";
 
@@ -770,9 +773,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
             destinationPort:
                 document.getElementById("destination-port").value.trim(),
-
-            log:
-                document.getElementById("rule-log").checked,
 
             description:
                 document.getElementById("rule-description").value.trim()
@@ -970,7 +970,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     refreshButton.addEventListener(
         "click",
-        loadFirewallData
+        () => loadFirewallData()
     );
 
 

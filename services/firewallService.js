@@ -76,6 +76,7 @@ function removeLegacyProperties(rule) {
 
     const {
         quick,
+        log,
         ...cleanRule
     } = rule;
 
@@ -523,6 +524,8 @@ function normalizeRule(input = {}, options = {}) {
         ? validatePort(input.destinationPort)
         : "";
 
+    // Logging is always enabled.
+    // The legacy input.log property is intentionally ignored.
     const rule = {
         id,
         enabled: input.enabled !== false,
@@ -533,7 +536,6 @@ function normalizeRule(input = {}, options = {}) {
         sourcePort,
         destination,
         destinationPort,
-        log: input.log === true,
         description
     };
 
@@ -681,9 +683,7 @@ function addressExpression(selector, side) {
         ? selector.start
         : address.split("/")[0];
 
-    const version = net.isIP(ip);
-
-    const nftFamily = version === 6 ? "ip6" : "ip";
+    const nftFamily = net.isIP(ip) === 6 ? "ip6" : "ip";
 
     return [
         `${nftFamily} ${side} ${address}`
@@ -714,6 +714,44 @@ function protocolExpression(protocol) {
         default:
             return [];
     }
+}
+
+// ==================================================
+// LOGGING EXPRESSIONS
+// ==================================================
+
+function actionLogName(action) {
+    switch (action) {
+        case "pass":
+            return "ACCEPT";
+
+        case "block":
+            return "DROP";
+
+        case "reject":
+            return "REJECT";
+
+        default:
+            return "UNKNOWN";
+    }
+}
+
+function buildLogExpression(rule, interfaceNames, direction) {
+    const action = actionLogName(rule.action);
+
+    const interfaceName = interfaceNames.length
+        ? interfaceNames.join(",")
+        : "unknown";
+
+    const prefix = [
+        "NETWALL:",
+        `RULE=${rule.id}`,
+        `ACTION=${action}`,
+        `IFACE=${interfaceName}`,
+        `DIR=${direction.toUpperCase()}`
+    ].join(" ");
+
+    return `log prefix ${nftQuote(`${prefix} `)} level info`;
 }
 
 // ==================================================
@@ -777,12 +815,13 @@ function buildNftRule(rule, interfaceNames, direction) {
         expressions.push(`th dport ${rule.destinationPort}`);
     }
 
-    if (rule.log) {
-        expressions.push(
-            `log prefix ${nftQuote(`NetWall ${rule.id} `)}`
-        );
-    }
+    // ALWAYS LOG MATCHING PACKETS.
+    // Logging is placed before the verdict.
+    expressions.push(
+        buildLogExpression(rule, interfaceNames, direction)
+    );
 
+    // Packet and byte counters.
     expressions.push("counter");
 
     if (rule.action === "pass") {
