@@ -6,6 +6,10 @@ const {
     getSystemLogs
 } = require("../services/logService");
 
+const {
+    getInterfaces
+} = require("../services/interfaceService");
+
 const router = express.Router();
 
 // ==================================================
@@ -13,32 +17,51 @@ const router = express.Router();
 // ==================================================
 
 function getOptions(query) {
+
     return {
         limit: query.limit,
         search: query.search,
+
         interface: query.interface,
         action: query.action,
+        protocol: query.protocol,
+        rule: query.rule,
+
         severity: query.severity,
         unit: query.unit
     };
+
 }
 
 function asyncHandler(handler) {
+
     return (req, res, next) => {
-        Promise.resolve(handler(req, res, next))
-            .catch(next);
+
+        Promise.resolve(
+            handler(req, res, next)
+        ).catch(next);
+
     };
+
 }
 
 // ==================================================
 // LOG PAGE
 // ==================================================
 
-router.get("/", (req, res) => {
-    res.render("log", {
-        activePage: "log"
-    });
-});
+router.get(
+    "/",
+    asyncHandler(async (req, res) => {
+
+        const interfaces = await getInterfaces();
+
+        res.render("log", {
+            activePage: "log",
+            interfaces
+        });
+
+    })
+);
 
 // ==================================================
 // OVERVIEW API
@@ -46,7 +69,9 @@ router.get("/", (req, res) => {
 
 router.get(
     "/api/overview",
+
     asyncHandler(async (req, res) => {
+
         const logs = await getOverviewLogs(
             getOptions(req.query)
         );
@@ -55,6 +80,7 @@ router.get(
             success: true,
             logs
         });
+
     })
 );
 
@@ -64,7 +90,9 @@ router.get(
 
 router.get(
     "/api/firewall",
+
     asyncHandler(async (req, res) => {
+
         const logs = await getFirewallLogs(
             getOptions(req.query)
         );
@@ -73,6 +101,7 @@ router.get(
             success: true,
             logs
         });
+
     })
 );
 
@@ -82,7 +111,9 @@ router.get(
 
 router.get(
     "/api/system",
+
     asyncHandler(async (req, res) => {
+
         const logs = await getSystemLogs(
             getOptions(req.query)
         );
@@ -91,6 +122,7 @@ router.get(
             success: true,
             logs
         });
+
     })
 );
 
@@ -99,12 +131,30 @@ router.get(
 // ==================================================
 
 router.use((error, req, res, next) => {
-    console.error("[LOG ROUTER]", error);
+
+    console.error(
+        "[LOG ROUTER]",
+        error
+    );
+
+    if (res.headersSent) {
+        return next(error);
+    }
 
     res.status(error.statusCode || 500).json({
+
         success: false,
-        message: error.message || "Unable to retrieve logs."
+
+        message:
+            error.message ||
+            "Unable to retrieve logs."
+
     });
+
 });
+
+// ==================================================
+// EXPORT
+// ==================================================
 
 module.exports = router;

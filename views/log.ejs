@@ -17,36 +17,57 @@
 
     <main class="main-content">
 
+        <!-- PAGE HEADER -->
+
         <header class="page-header">
+
             <div>
                 <h1>Logs</h1>
                 <p>Firewall and system event logs</p>
             </div>
 
             <div class="log-controls">
-                <button id="pause-button" class="secondary-button">
+
+                <button
+                    type="button"
+                    id="pause-button"
+                    class="secondary-button">
                     Pause
                 </button>
 
-                <button id="refresh-button" class="primary-button">
+                <button
+                    type="button"
+                    id="refresh-button"
+                    class="primary-button">
                     Refresh
                 </button>
+
             </div>
+
         </header>
 
         <!-- LOG TABS -->
 
         <section class="log-tabs">
 
-            <button class="log-tab active" data-tab="overview">
+            <button
+                type="button"
+                class="log-tab active"
+                data-tab="overview">
                 Overview
             </button>
 
-            <button class="log-tab" data-tab="firewall">
+            <button
+                type="button"
+                class="log-tab"
+                data-tab="firewall">
                 Firewall
             </button>
 
-            <button class="log-tab" data-tab="system">
+            <button
+                type="button"
+                class="log-tab"
+                data-tab="system">
                 System
             </button>
 
@@ -57,61 +78,207 @@
         <section class="log-filter-panel">
 
             <div class="filter-group">
-                <label for="search-input">Search</label>
+
+                <label for="search-input">
+                    Search
+                </label>
 
                 <input
                     type="text"
                     id="search-input"
-                    placeholder="Search logs..."
-                >
+                    placeholder="Search logs...">
+
             </div>
 
-            <div class="filter-group" id="action-filter-group">
+            <!-- INTERFACE FILTER -->
 
-                <label for="action-filter">Action</label>
+            <div
+                class="filter-group"
+                id="interface-filter-group">
+
+                <label for="interface-filter">
+                    Interface
+                </label>
+
+                <select id="interface-filter">
+
+                    <option value="">
+                        All interfaces
+                    </option>
+
+                    <% if (typeof interfaces !== "undefined" && Array.isArray(interfaces)) { %>
+
+                        <% interfaces.forEach((iface) => { %>
+
+                            <option value="<%= iface.name %>">
+                                <%= iface.name %>
+                            </option>
+
+                        <% }) %>
+
+                    <% } %>
+
+                </select>
+
+            </div>
+
+            <!-- ACTION FILTER -->
+
+            <div
+                class="filter-group"
+                id="action-filter-group">
+
+                <label for="action-filter">
+                    Action
+                </label>
 
                 <select id="action-filter">
-                    <option value="">All actions</option>
-                    <option value="pass">Pass</option>
-                    <option value="block">Block</option>
-                    <option value="reject">Reject</option>
+
+                    <option value="">
+                        All actions
+                    </option>
+
+                    <option value="pass">
+                        Pass
+                    </option>
+
+                    <option value="block">
+                        Block
+                    </option>
+
+                    <option value="reject">
+                        Reject
+                    </option>
+
                 </select>
 
             </div>
 
-            <div class="filter-group" id="severity-filter-group">
+            <!-- PROTOCOL FILTER -->
 
-                <label for="severity-filter">Severity</label>
+            <div
+                class="filter-group"
+                id="protocol-filter-group">
+
+                <label for="protocol-filter">
+                    Protocol
+                </label>
+
+                <select id="protocol-filter">
+
+                    <option value="">
+                        All protocols
+                    </option>
+
+                    <option value="tcp">
+                        TCP
+                    </option>
+
+                    <option value="udp">
+                        UDP
+                    </option>
+
+                    <option value="icmp">
+                        ICMP
+                    </option>
+
+                    <option value="icmpv6">
+                        ICMPv6
+                    </option>
+
+                </select>
+
+            </div>
+
+            <!-- SEVERITY FILTER -->
+
+            <div
+                class="filter-group"
+                id="severity-filter-group">
+
+                <label for="severity-filter">
+                    Severity
+                </label>
 
                 <select id="severity-filter">
-                    <option value="">All severities</option>
-                    <option value="emerg">Emergency</option>
-                    <option value="alert">Alert</option>
-                    <option value="crit">Critical</option>
-                    <option value="err">Error</option>
-                    <option value="warning">Warning</option>
-                    <option value="notice">Notice</option>
-                    <option value="info">Info</option>
-                    <option value="debug">Debug</option>
+
+                    <option value="">
+                        All severities
+                    </option>
+
+                    <option value="emerg">
+                        Emergency
+                    </option>
+
+                    <option value="alert">
+                        Alert
+                    </option>
+
+                    <option value="crit">
+                        Critical
+                    </option>
+
+                    <option value="err">
+                        Error
+                    </option>
+
+                    <option value="warning">
+                        Warning
+                    </option>
+
+                    <option value="notice">
+                        Notice
+                    </option>
+
+                    <option value="info">
+                        Info
+                    </option>
+
+                    <option value="debug">
+                        Debug
+                    </option>
+
                 </select>
 
             </div>
+
+            <!-- ENTRY LIMIT -->
 
             <div class="filter-group">
 
-                <label for="limit-filter">Entries</label>
+                <label for="limit-filter">
+                    Entries
+                </label>
 
                 <select id="limit-filter">
-                    <option value="50">50</option>
-                    <option value="100" selected>100</option>
-                    <option value="250">250</option>
-                    <option value="500">500</option>
+
+                    <option value="50">
+                        50
+                    </option>
+
+                    <option value="100" selected>
+                        100
+                    </option>
+
+                    <option value="250">
+                        250
+                    </option>
+
+                    <option value="500">
+                        500
+                    </option>
+
                 </select>
 
             </div>
 
-            <button id="clear-filter-button" class="secondary-button">
+            <button
+                type="button"
+                id="clear-filter-button"
+                class="secondary-button">
+
                 Clear Filters
+
             </button>
 
         </section>
@@ -120,9 +287,14 @@
 
         <section class="log-status">
 
-            <div>
+            <div class="log-status-indicator">
+
                 <span class="status-indicator"></span>
-                <span id="log-status-text">Live</span>
+
+                <span id="log-status-text">
+                    Live
+                </span>
+
             </div>
 
             <div>
@@ -144,25 +316,43 @@
             <table class="log-table">
 
                 <thead>
+
                     <tr>
+
                         <th>Time</th>
+
                         <th>Type</th>
+
                         <th>Severity</th>
+
                         <th>Interface</th>
+
                         <th>Source</th>
+
                         <th>Destination</th>
+
                         <th>Protocol</th>
+
                         <th>Action</th>
+
                         <th>Message</th>
+
                     </tr>
+
                 </thead>
 
                 <tbody id="log-table-body">
 
                     <tr>
-                        <td colspan="9" class="empty-log">
+
+                        <td
+                            colspan="9"
+                            class="empty-log">
+
                             Loading logs...
+
                         </td>
+
                     </tr>
 
                 </tbody>
@@ -175,16 +365,26 @@
 
         <section class="log-pagination">
 
-            <button id="previous-button" disabled>
+            <button
+                type="button"
+                id="previous-button"
+                disabled>
+
                 Previous
+
             </button>
 
             <span id="page-info">
                 Page 1
             </span>
 
-            <button id="next-button" disabled>
+            <button
+                type="button"
+                id="next-button"
+                disabled>
+
                 Next
+
             </button>
 
         </section>
@@ -194,4 +394,5 @@
     <script src="/js/log.js"></script>
 
 </body>
+
 </html>
