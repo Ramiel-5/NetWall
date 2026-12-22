@@ -13,7 +13,10 @@
 
 <body>
 
-    <%- include("partials/sidebar", { activePage: "log" }) %>
+    <%- include("partials/sidebar", {
+        activePage: "log",
+        interfaces: interfaces || []
+    }) %>
 
     <main class="main-content">
 
@@ -79,13 +82,13 @@
 
             <div class="filter-group">
 
-                <label for="search-input">
+                <label for="search-filter">
                     Search
                 </label>
 
                 <input
                     type="text"
-                    id="search-input"
+                    id="search-filter"
                     placeholder="Search logs...">
 
             </div>
@@ -206,7 +209,7 @@
                         All severities
                     </option>
 
-                    <option value="emerg">
+                    <option value="emergency">
                         Emergency
                     </option>
 
@@ -214,11 +217,11 @@
                         Alert
                     </option>
 
-                    <option value="crit">
+                    <option value="critical">
                         Critical
                     </option>
 
-                    <option value="err">
+                    <option value="error">
                         Error
                     </option>
 
@@ -274,7 +277,7 @@
 
             <button
                 type="button"
-                id="clear-filter-button"
+                id="clear-filters"
                 class="secondary-button">
 
                 Clear Filters
@@ -291,14 +294,14 @@
 
                 <span class="status-indicator"></span>
 
-                <span id="log-status-text">
-                    Live
+                <span id="log-status">
+                    Connected
                 </span>
 
             </div>
 
             <div>
-                Total displayed:
+                Total records:
                 <strong id="log-count">0</strong>
             </div>
 
@@ -320,21 +323,13 @@
                     <tr>
 
                         <th>Time</th>
-
                         <th>Type</th>
-
                         <th>Severity</th>
-
                         <th>Interface</th>
-
                         <th>Source</th>
-
                         <th>Destination</th>
-
                         <th>Protocol</th>
-
                         <th>Action</th>
-
                         <th>Message</th>
 
                     </tr>
@@ -347,7 +342,7 @@
 
                         <td
                             colspan="9"
-                            class="empty-log">
+                            class="empty-state">
 
                             Loading logs...
 
@@ -367,7 +362,7 @@
 
             <button
                 type="button"
-                id="previous-button"
+                id="previous-page"
                 disabled>
 
                 Previous
@@ -375,12 +370,12 @@
             </button>
 
             <span id="page-info">
-                Page 1
+                Page 1 of 1
             </span>
 
             <button
                 type="button"
-                id="next-button"
+                id="next-page"
                 disabled>
 
                 Next
