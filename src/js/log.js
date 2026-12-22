@@ -1,4 +1,5 @@
 document.addEventListener("DOMContentLoaded", () => {
+
     // ==================================================
     // CONFIGURATION
     // ==================================================
@@ -64,9 +65,9 @@ document.addEventListener("DOMContentLoaded", () => {
     let logs = [];
 
     let paused = false;
-    let loading = false;
 
     let refreshTimer = null;
+
     let requestController = null;
     let requestId = 0;
 
@@ -178,10 +179,8 @@ document.addEventListener("DOMContentLoaded", () => {
     function buildQuery() {
         const params = new URLSearchParams();
 
-        const limit = getValue(limitFilter) || "100";
-
-        params.set("page", currentPage);
-        params.set("limit", limit);
+        params.set("page", String(currentPage));
+        params.set("limit", getValue(limitFilter) || "100");
 
         const search = getValue(searchInput);
         const action = getValue(actionFilter);
@@ -193,31 +192,19 @@ document.addEventListener("DOMContentLoaded", () => {
             params.set("search", search);
         }
 
-        if (
-            action &&
-            currentTab !== "system"
-        ) {
+        if (action && currentTab !== "system") {
             params.set("action", action);
         }
 
-        if (
-            interfaceName &&
-            currentTab !== "system"
-        ) {
+        if (interfaceName && currentTab !== "system") {
             params.set("interface", interfaceName);
         }
 
-        if (
-            protocol &&
-            currentTab !== "system"
-        ) {
+        if (protocol && currentTab !== "system") {
             params.set("protocol", protocol);
         }
 
-        if (
-            severity &&
-            currentTab !== "firewall"
-        ) {
+        if (severity && currentTab !== "firewall") {
             params.set("severity", severity);
         }
 
@@ -225,96 +212,124 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ==================================================
+    // PAGINATION
+    // ==================================================
+
+    function updatePagination() {
+        if (pageInfo) {
+            pageInfo.textContent =
+                `Page ${currentPage} of ${totalPages}`;
+        }
+
+        if (previousButton) {
+            previousButton.disabled = currentPage <= 1;
+        }
+
+        if (nextButton) {
+            nextButton.disabled = currentPage >= totalPages;
+        }
+    }
+
+    // ==================================================
     // FETCH LOGS
     // ==================================================
 
     async function fetchLogs() {
-    if (loading) return;
+        const endpoint = API[currentTab];
 
-    const endpoint = API[currentTab];
+        if (!endpoint) return;
 
-    if (!endpoint) return;
+        // Cancel previous request
+        if (requestController) {
+            requestController.abort();
+        }
 
-    loading = true;
+        requestController = new AbortController();
 
-    const thisRequestId = ++requestId;
+        const controller = requestController;
+        const thisRequestId = ++requestId;
 
-    if (requestController) {
-        requestController.abort();
-    }
-
-    requestController = new AbortController();
-
-    updatePagination();
-    setStatus("Loading logs...", "loading");
-
-    try {
         const query = buildQuery();
 
-        const response = await fetch(
-            `${endpoint}?${query}`,
-            {
-                method: "GET",
-                headers: {
-                    "Accept": "application/json"
-                },
-                signal: requestController.signal
-            }
-        );
+        setStatus("Loading logs...", "loading");
 
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
-
-        const result = await response.json();
-
-        if (!result.success) {
-            throw new Error(
-                result.message || "Failed to load logs"
+        try {
+            const response = await fetch(
+                `${endpoint}?${query}`,
+                {
+                    method: "GET",
+                    headers: {
+                        "Accept": "application/json"
+                    },
+                    signal: controller.signal
+                }
             );
-        }
 
-        if (thisRequestId !== requestId) {
-            return;
-        }
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
 
-        logs = Array.isArray(result.logs)
-            ? result.logs
-            : [];
+            const result = await response.json();
 
-        currentPage = Number(result.page) || 1;
-        totalPages = Number(result.totalPages) || 1;
-        totalLogs = Number(result.total) || 0;
+            // Ignore outdated responses
+            if (thisRequestId !== requestId) {
+                return;
+            }
 
-        renderLogs();
+            if (!result.success) {
+                throw new Error(
+                    result.message || "Failed to load logs"
+                );
+            }
 
-        if (logCount) {
-            logCount.textContent = totalLogs;
-        }
+            logs = Array.isArray(result.logs)
+                ? result.logs
+                : [];
 
-        if (lastUpdated) {
-            lastUpdated.textContent =
-                new Date().toLocaleTimeString();
-        }
+            currentPage = Math.max(
+                1,
+                Number(result.page) || 1
+            );
 
-        setStatus("Connected", "success");
+            totalPages = Math.max(
+                1,
+                Number(result.totalPages) || 1
+            );
 
-    } catch (error) {
-        if (error.name === "AbortError") {
-            return;
-        }
+            totalLogs = Number(result.total) || 0;
 
-        console.error("[LOG ERROR]", error);
+            renderLogs();
 
-        setStatus("Failed to load logs", "error");
+            if (logCount) {
+                logCount.textContent = totalLogs;
+            }
 
-    } finally {
-        if (thisRequestId === requestId) {
-            loading = false;
-            updatePagination();
+            if (lastUpdated) {
+                lastUpdated.textContent =
+                    new Date().toLocaleTimeString();
+            }
+
+            setStatus("Connected", "success");
+
+        } catch (error) {
+            if (error.name === "AbortError") {
+                return;
+            }
+
+            if (thisRequestId !== requestId) {
+                return;
+            }
+
+            console.error("[LOG ERROR]", error);
+
+            setStatus("Failed to load logs", "error");
+
+        } finally {
+            if (thisRequestId === requestId) {
+                updatePagination();
+            }
         }
     }
-}
 
     // ==================================================
     // RENDER LOGS
@@ -343,6 +358,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const time = formatTime(getLogTime(log));
             const type = normalizeValue(getLogType(log));
             const severity = normalizeValue(getLogSeverity(log));
+
             const interfaceName = normalizeValue(
                 getLogInterface(log)
             );
@@ -406,39 +422,32 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ==================================================
-    // PAGINATION
+    // PAGE NAVIGATION
     // ==================================================
 
-    function updatePagination() {
-        if (pageInfo) {
-            pageInfo.textContent =
-                `Page ${currentPage} of ${totalPages}`;
+    function goToPreviousPage(event) {
+        if (event) {
+            event.preventDefault();
         }
 
-        if (previousButton) {
-            previousButton.disabled =
-                currentPage <= 1 || loading;
-        }
-
-        if (nextButton) {
-            nextButton.disabled =
-                currentPage >= totalPages || loading;
-        }
-    }
-
-    function goToPreviousPage() {
-        if (loading || currentPage <= 1) return;
+        if (currentPage <= 1) return;
 
         currentPage--;
 
+        updatePagination();
         fetchLogs();
     }
 
-    function goToNextPage() {
-        if (loading || currentPage >= totalPages) return;
+    function goToNextPage(event) {
+        if (event) {
+            event.preventDefault();
+        }
+
+        if (currentPage >= totalPages) return;
 
         currentPage++;
 
+        updatePagination();
         fetchLogs();
     }
 
@@ -447,9 +456,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     function updateFilterVisibility() {
-        const isOverview = currentTab === "overview";
-        const isFirewall = currentTab === "firewall";
         const isSystem = currentTab === "system";
+        const isFirewall = currentTab === "firewall";
 
         if (interfaceFilterGroup) {
             interfaceFilterGroup.style.display =
@@ -470,10 +478,6 @@ document.addEventListener("DOMContentLoaded", () => {
             severityFilterGroup.style.display =
                 isFirewall ? "none" : "";
         }
-
-        if (!isOverview && !isFirewall && !isSystem) {
-            return;
-        }
     }
 
     // ==================================================
@@ -487,13 +491,14 @@ document.addEventListener("DOMContentLoaded", () => {
         currentPage = 1;
 
         tabs.forEach(button => {
-            const active =
-                button.dataset.tab === currentTab;
-
-            button.classList.toggle("active", active);
+            button.classList.toggle(
+                "active",
+                button.dataset.tab === currentTab
+            );
         });
 
         updateFilterVisibility();
+        updatePagination();
 
         fetchLogs();
     }
@@ -505,29 +510,16 @@ document.addEventListener("DOMContentLoaded", () => {
     function applyFilters() {
         currentPage = 1;
 
+        updatePagination();
         fetchLogs();
     }
 
     function clearFilters() {
-        if (searchInput) {
-            searchInput.value = "";
-        }
-
-        if (actionFilter) {
-            actionFilter.value = "";
-        }
-
-        if (interfaceFilter) {
-            interfaceFilter.value = "";
-        }
-
-        if (protocolFilter) {
-            protocolFilter.value = "";
-        }
-
-        if (severityFilter) {
-            severityFilter.value = "";
-        }
+        if (searchInput) searchInput.value = "";
+        if (actionFilter) actionFilter.value = "";
+        if (interfaceFilter) interfaceFilter.value = "";
+        if (protocolFilter) protocolFilter.value = "";
+        if (severityFilter) severityFilter.value = "";
 
         if (limitFilter) {
             limitFilter.value = "100";
@@ -535,6 +527,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         currentPage = 1;
 
+        updatePagination();
         fetchLogs();
     }
 
@@ -546,7 +539,7 @@ document.addEventListener("DOMContentLoaded", () => {
         stopAutoRefresh();
 
         refreshTimer = setInterval(() => {
-            if (!paused && !loading) {
+            if (!paused) {
                 fetchLogs();
             }
         }, REFRESH_INTERVAL);
@@ -576,7 +569,6 @@ document.addEventListener("DOMContentLoaded", () => {
         if (paused) {
             setStatus("Auto refresh paused", "warning");
         } else {
-            setStatus("Connected", "success");
             fetchLogs();
         }
     }
@@ -619,19 +611,18 @@ document.addEventListener("DOMContentLoaded", () => {
         severityFilter,
         limitFilter
     ].forEach(element => {
-        if (!element) return;
-
-        element.addEventListener("change", applyFilters);
+        if (element) {
+            element.addEventListener("change", applyFilters);
+        }
     });
 
     if (clearButton) {
-        clearButton.addEventListener(
-            "click",
-            clearFilters
-        );
+        clearButton.addEventListener("click", clearFilters);
     }
 
     if (previousButton) {
+        previousButton.type = "button";
+
         previousButton.addEventListener(
             "click",
             goToPreviousPage
@@ -639,6 +630,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (nextButton) {
+        nextButton.type = "button";
+
         nextButton.addEventListener(
             "click",
             goToNextPage
@@ -650,6 +643,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     updateFilterVisibility();
+    updatePagination();
 
     fetchLogs();
 
