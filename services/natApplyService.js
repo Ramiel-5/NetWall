@@ -226,12 +226,10 @@ function getIPv4Networks(interfaceName) {
         const firstOctet = Number(octets[0]);
         const secondOctet = Number(octets[1]);
 
-        // Ignore loopback.
         if (firstOctet === 127) {
             continue;
         }
 
-        // Ignore link-local.
         if (
             firstOctet === 169 &&
             secondOctet === 254
@@ -324,7 +322,22 @@ function interfaceMatch(direction, interfaceName) {
         );
     }
 
-    return `${direction}name ${quote(interfaceName)}`;
+    // nftables uses iifname and oifname.
+    const keyword = direction === "i"
+        ? "iifname"
+        : direction === "o"
+            ? "oifname"
+            : null;
+
+    if (!keyword) {
+        throw createError(
+            "Invalid interface direction.",
+            "INVALID_NAT_INTERFACE",
+            400
+        );
+    }
+
+    return `${keyword} ${quote(interfaceName)}`;
 }
 
 function protocolExpressions(protocol) {
@@ -373,18 +386,12 @@ function buildOneToOneRules(rules, wanInterface) {
             );
         }
 
-        // Incoming traffic:
-        // WAN external IP -> internal IP.
-
         result.push(
             `add rule ip ${TABLE_NAME} prerouting ` +
             `${interfaceMatch("i", wanInterface)} ` +
             `ip daddr ${externalAddress} ` +
             `dnat to ${internalAddress}`
         );
-
-        // Outgoing traffic:
-        // Internal IP -> external IP.
 
         result.push(
             `add rule ip ${TABLE_NAME} postrouting ` +
@@ -755,14 +762,12 @@ async function applyRuleset(ruleset) {
             }
         );
 
-        // Validate before applying.
         await execute(NFT_BIN, [
             "-c",
             "-f",
             temporaryFile
         ]);
 
-        // Apply as one nftables transaction.
         await execute(NFT_BIN, [
             "-f",
             temporaryFile
