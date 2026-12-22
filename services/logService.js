@@ -9,38 +9,37 @@ const { randomUUID } = require("crypto");
 
 const LOG_DIR = path.join(__dirname, "..", "data", "logs");
 
-const FIREWALL_DIR = path.join(LOG_DIR, "firewall");
-const SYSTEM_DIR = path.join(LOG_DIR, "system");
+const FIREWALL_LOG_DIR = path.join(LOG_DIR, "firewall");
+const SYSTEM_LOG_DIR = path.join(LOG_DIR, "system");
 
 const CURSOR_FILE = path.join(LOG_DIR, "cursor.json");
 
 const MAX_ENTRIES_PER_FILE = 1500;
+
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 2000;
 
-const COLLECTOR_RESTART_DELAY = 3000;
+const SOURCES = ["firewall", "system"];
 
 const PRIORITY_NAMES = {
-    0: "emerg",
+    0: "emergency",
     1: "alert",
-    2: "crit",
-    3: "err",
+    2: "critical",
+    3: "error",
     4: "warning",
     5: "notice",
     6: "info",
     7: "debug"
 };
 
-const SOURCES = {
-    firewall: {
-        directory: FIREWALL_DIR,
-        prefix: "firewall"
-    },
+const ACTION_ALIASES = {
+    pass: ["pass", "accept"],
+    accept: ["pass", "accept"],
 
-    system: {
-        directory: SYSTEM_DIR,
-        prefix: "system"
-    }
+    block: ["block", "drop"],
+    drop: ["block", "drop"],
+
+    reject: ["reject"]
 };
 
 // ==================================================
@@ -48,37 +47,33 @@ const SOURCES = {
 // ==================================================
 
 const collectors = {};
-const restartTimers = {};
+const collectorTimers = {};
 const writeQueues = {};
-
-let cursorQueue = Promise.resolve();
 
 let cursorData = {
     firewall: null,
     system: null
 };
 
+let cursorQueue = Promise.resolve();
+
 let initialized = false;
 let stopping = false;
 
 // ==================================================
-// INITIALIZATION
+// STORAGE INITIALIZATION
 // ==================================================
 
 async function initializeLogStorage() {
-
-    await fs.mkdir(FIREWALL_DIR, {
-        recursive: true,
-        mode: 0o700
+    await fs.mkdir(FIREWALL_LOG_DIR, {
+        recursive: true
     });
 
-    await fs.mkdir(SYSTEM_DIR, {
-        recursive: true,
-        mode: 0o700
+    await fs.mkdir(SYSTEM_LOG_DIR, {
+        recursive: true
     });
 
     try {
-
         const content = await fs.readFile(
             CURSOR_FILE,
             "utf8"
@@ -86,191 +81,136 @@ async function initializeLogStorage() {
 
         const parsed = JSON.parse(content);
 
-        cursorData = {
-            firewall: parsed.firewall || null,
-            system: parsed.system || null
-        };
+        cursorData.firewall = parsed.firewall || null;
+        cursorData.system = parsed.system || null;
 
     } catch (error) {
-
         if (error.code !== "ENOENT") {
             throw error;
         }
 
         await saveCursors();
-
     }
 
     initialized = true;
 }
 
 // ==================================================
-// SAVE JOURNAL CURSORS
+// CURSOR STORAGE
 // ==================================================
 
-async function saveCursors() {
-
-    const operation = async () => {
-
+function saveCursors() {
+    cursorQueue = cursorQueue.then(async () => {
         const tempFile =
-            `${CURSOR_FILE}.${randomUUID()}.tmp`;
+            `${CURSOR_FILE}.${process.pid}.tmp`;
 
-        try {
+        await fs.writeFile(
+            tempFile,
+            JSON.stringify(cursorData, null, 4),
+            "utf8"
+        );
 
-            await fs.writeFile(
-                tempFile,
-                JSON.stringify(cursorData, null, 4),
-                {
-                    encoding: "utf8",
-                    mode: 0o600
-                }
-            );
-
-            await fs.rename(
-                tempFile,
-                CURSOR_FILE
-            );
-
-        } catch (error) {
-
-            await fs.rm(tempFile, {
-                force: true
-            }).catch(() => {});
-
-            throw error;
-        }
-
-    };
-
-    const result = cursorQueue.then(operation);
-
-    cursorQueue = result.catch(error => {
-        console.error("[LOG] Cursor write error:", error);
+        await fs.rename(tempFile, CURSOR_FILE);
     });
 
-    return result;
+    return cursorQueue;
 }
 
 // ==================================================
-// FILE MANAGEMENT
+// LOG FILE HELPERS
 // ==================================================
+
+function getLogDirectory(type) {
+    return type === "firewall"
+        ? FIREWALL_LOG_DIR
+        : SYSTEM_LOG_DIR;
+}
+
+function getLogFileName(sequence) {
+    return `log-${String(sequence).padStart(6, "0")}.jsonl`;
+}
+
+async function getLogFiles(type) {
+    const directory = getLogDirectory(type);
+
+    const files = await fs.readdir(directory);
+
+    return files
+        .filter(file => /^log-\d+\.jsonl$/.test(file))
+        .sort((a, b) => {
+            const sequenceA = Number(
+                a.match(/\d+/)[0]
+            );
+
+            const sequenceB = Number(
+                b.match(/\d+/)[0]
+            );
+
+            return sequenceA - sequenceB;
+        });
+}
 
 async function getCurrentLogFile(type) {
+    const directory = getLogDirectory(type);
 
-    const source = SOURCES[type];
+    const files = await getLogFiles(type);
 
-    if (!source) {
-        throw new Error(`Invalid log type: ${type}`);
-    }
+    let sequence = 1;
 
-    const files = await fs.readdir(
-        source.directory
-    );
+    if (files.length) {
+        const latestFile = files[files.length - 1];
 
-    const pattern = new RegExp(
-        `^${source.prefix}-\\d{6}\\.log$`
-    );
-
-    const logFiles = files
-        .filter(file => pattern.test(file))
-        .sort();
-
-    if (!logFiles.length) {
-
-        return {
-            file: `${source.prefix}-000001.log`,
-            count: 0
-        };
-
-    }
-
-    const latest = logFiles[logFiles.length - 1];
-
-    const filePath = path.join(
-        source.directory,
-        latest
-    );
-
-    const content = await fs.readFile(
-        filePath,
-        "utf8"
-    );
-
-    const count = content
-        .split("\n")
-        .filter(Boolean)
-        .length;
-
-    if (count >= MAX_ENTRIES_PER_FILE) {
-
-        const match = latest.match(
-            /-(\d+)\.log$/
+        sequence = Number(
+            latestFile.match(/\d+/)[0]
         );
 
-        const number = Number(match[1]) + 1;
+        const latestPath = path.join(
+            directory,
+            latestFile
+        );
 
-        return {
-            file: `${source.prefix}-${String(number).padStart(6, "0")}.log`,
-            count: 0
-        };
+        const content = await fs.readFile(
+            latestPath,
+            "utf8"
+        );
 
+        const entries = content
+            .split("\n")
+            .filter(Boolean);
+
+        if (entries.length >= MAX_ENTRIES_PER_FILE) {
+            sequence++;
+        } else {
+            return latestPath;
+        }
     }
 
-    return {
-        file: latest,
-        count
-    };
+    return path.join(
+        directory,
+        getLogFileName(sequence)
+    );
 }
 
 // ==================================================
-// WRITE LOG
+// WRITE QUEUE
 // ==================================================
 
-async function appendLog(type, entry) {
-
-    if (!SOURCES[type]) {
-        throw new Error(`Invalid log type: ${type}`);
+function appendLog(type, entry) {
+    if (!writeQueues[type]) {
+        writeQueues[type] = Promise.resolve();
     }
 
-    const operation = async () => {
-
-        const source = SOURCES[type];
-
-        const current = await getCurrentLogFile(type);
-
-        const filePath = path.join(
-            source.directory,
-            current.file
-        );
-
-        const line = `${JSON.stringify(entry)}\n`;
+    writeQueues[type] = writeQueues[type].then(async () => {
+        const filePath = await getCurrentLogFile(type);
 
         await fs.appendFile(
             filePath,
-            line,
-            {
-                encoding: "utf8",
-                mode: 0o600
-            }
+            JSON.stringify(entry) + "\n",
+            "utf8"
         );
-
-    };
-
-    const previous =
-        writeQueues[type] || Promise.resolve();
-
-    const result = previous.then(operation);
-
-    writeQueues[type] = result.catch(error => {
-
-        console.error(
-            `[LOG] ${type} write error:`,
-            error
-        );
-
     });
 
-    return result;
+    return writeQueues[type];
 }
 
 // ==================================================
@@ -278,49 +218,81 @@ async function appendLog(type, entry) {
 // ==================================================
 
 function formatTimestamp(timestamp) {
-
-    const value = Number(timestamp);
-
-    if (!Number.isFinite(value)) {
+    if (!timestamp) {
         return new Date().toISOString();
     }
 
-    return new Date(value / 1000).toISOString();
+    const microseconds = Number(timestamp);
+
+    if (!Number.isFinite(microseconds)) {
+        return new Date().toISOString();
+    }
+
+    return new Date(
+        Math.floor(microseconds / 1000)
+    ).toISOString();
 }
 
 // ==================================================
-// PRIORITY
+// NORMALIZATION
 // ==================================================
 
-function normalizePriority(value) {
+function normalizePriority(priority) {
+    const value = Number(priority);
 
-    const priority = Number(value);
+    if (
+        Number.isInteger(value) &&
+        value >= 0 &&
+        value <= 7
+    ) {
+        return value;
+    }
 
-    return Number.isInteger(priority) &&
-        priority >= 0 &&
-        priority <= 7
-        ? priority
-        : 6;
+    return 6;
+}
+
+function normalizeAction(action) {
+    if (!action) return "";
+
+    const value = String(action)
+        .trim()
+        .toLowerCase();
+
+    if (
+        value === "pass" ||
+        value === "accept"
+    ) {
+        return "pass";
+    }
+
+    if (
+        value === "block" ||
+        value === "drop"
+    ) {
+        return "block";
+    }
+
+    if (value === "reject") {
+        return "reject";
+    }
+
+    return value;
 }
 
 // ==================================================
-// KEY VALUE PARSER
+// JOURNAL MESSAGE PARSER
 // ==================================================
 
 function parseKeyValueMessage(message) {
-
     const fields = {};
 
     const regex =
         /\b(IN|OUT|SRC|DST|PROTO|SPT|DPT|LEN|TTL|ACTION|RULE|IFACE|DIR)=("[^"]*"|\S+)/g;
 
-    for (const match of message.matchAll(regex)) {
+    let match;
 
-        fields[match[1]] = match[2].replace(
-            /^"|"$/g,
-            ""
-        );
-
+    while ((match = regex.exec(message)) !== null) {
+        fields[match[1]] = match[2].replace(/^"|"$/g, "");
     }
 
     return fields;
@@ -331,10 +303,7 @@ function parseKeyValueMessage(message) {
 // ==================================================
 
 function parseFirewallEntry(entry) {
-
-    const message = String(
-        entry.MESSAGE || ""
-    );
+    const message = entry.MESSAGE || "";
 
     if (!message.includes("NETWALL:")) {
         return null;
@@ -342,8 +311,24 @@ function parseFirewallEntry(entry) {
 
     const fields = parseKeyValueMessage(message);
 
-    return {
+    const action = normalizeAction(
+        fields.ACTION || ""
+    );
 
+    const inputInterface = fields.IN || "";
+    const outputInterface = fields.OUT || "";
+
+    const interfaceName =
+        fields.IFACE ||
+        inputInterface ||
+        outputInterface ||
+        "";
+
+    const direction = String(
+        fields.DIR || ""
+    ).toLowerCase();
+
+    return {
         id: randomUUID(),
 
         time: formatTimestamp(
@@ -352,44 +337,35 @@ function parseFirewallEntry(entry) {
 
         type: "firewall",
 
-        rule: fields.RULE || null,
+        rule: fields.RULE || "",
 
-        action: (
-            fields.ACTION || "unknown"
+        action,
+
+        direction,
+
+        interface: interfaceName,
+
+        inputInterface,
+
+        outputInterface,
+
+        protocol: String(
+            fields.PROTO || ""
         ).toLowerCase(),
 
-        direction: (
-            fields.DIR || "unknown"
-        ).toLowerCase(),
+        source: fields.SRC || "",
 
-        interface:
-            fields.IFACE ||
-            fields.IN ||
-            fields.OUT ||
-            null,
+        sourcePort: fields.SPT || "",
 
-        inputInterface: fields.IN || null,
+        destination: fields.DST || "",
 
-        outputInterface: fields.OUT || null,
+        destinationPort: fields.DPT || "",
 
-        protocol: (
-            fields.PROTO || "unknown"
-        ).toLowerCase(),
+        length: fields.LEN || "",
 
-        source: fields.SRC || null,
-
-        sourcePort: fields.SPT || null,
-
-        destination: fields.DST || null,
-
-        destinationPort: fields.DPT || null,
-
-        length: fields.LEN || null,
-
-        ttl: fields.TTL || null,
+        ttl: fields.TTL || "",
 
         message
-
     };
 }
 
@@ -398,13 +374,11 @@ function parseFirewallEntry(entry) {
 // ==================================================
 
 function parseSystemEntry(entry) {
-
     const priority = normalizePriority(
         entry.PRIORITY
     );
 
     return {
-
         id: randomUUID(),
 
         time: formatTimestamp(
@@ -419,18 +393,17 @@ function parseSystemEntry(entry) {
 
         service:
             entry.SYSLOG_IDENTIFIER ||
-            entry._SYSTEMD_UNIT ||
             entry._COMM ||
-            "system",
+            entry.UNIT ||
+            "",
 
-        process: entry._COMM || null,
+        process: entry._COMM || "",
 
-        unit: entry._SYSTEMD_UNIT || null,
+        unit: entry.UNIT || "",
 
-        message: String(
-            entry.MESSAGE || ""
-        )
-
+        message:
+            entry.MESSAGE ||
+            ""
     };
 }
 
@@ -439,61 +412,40 @@ function parseSystemEntry(entry) {
 // ==================================================
 
 async function processJournalEntry(type, entry) {
+    if (!entry || typeof entry !== "object") {
+        return;
+    }
 
     const cursor = entry.__CURSOR;
 
-    try {
+    let parsed = null;
 
-        if (type === "firewall") {
+    if (type === "firewall") {
+        parsed = parseFirewallEntry(entry);
+    }
 
-            const parsed = parseFirewallEntry(entry);
+    if (type === "system") {
+        parsed = parseSystemEntry(entry);
+    }
 
-            if (parsed) {
-                await appendLog("firewall", parsed);
-            }
+    if (parsed) {
+        await appendLog(type, parsed);
+    }
 
-        } else if (type === "system") {
+    if (cursor) {
+        cursorData[type] = cursor;
 
-            const parsed = parseSystemEntry(entry);
-
-            await appendLog("system", parsed);
-
-        }
-
-        if (cursor) {
-
-            cursorData[type] = cursor;
-
-            await saveCursors();
-
-        }
-
-    } catch (error) {
-
-        console.error(
-            `[LOG] Failed to process ${type} journal entry:`,
-            error
-        );
-
+        await saveCursors();
     }
 }
 
 // ==================================================
-// JOURNAL COLLECTOR
+// COLLECTOR
 // ==================================================
 
-function startCollector(type) {
-
-    if (stopping) {
+async function startCollector(type) {
+    if (stopping || collectors[type]) {
         return;
-    }
-
-    if (collectors[type]) {
-        return;
-    }
-
-    if (!SOURCES[type]) {
-        throw new Error(`Invalid collector type: ${type}`);
     }
 
     const args = [
@@ -507,221 +459,134 @@ function startCollector(type) {
     }
 
     if (cursorData[type]) {
-
         args.push(
-            "--after-cursor",
-            cursorData[type]
+            `--after-cursor=${cursorData[type]}`
         );
-
     } else {
-
         args.push("-n", "0");
-
     }
 
     console.log(
-        `[LOG] Starting ${type} collector...`
+        `[LOG SERVICE] Starting ${type} collector`
     );
 
-    const child = spawn(
+    const processHandle = spawn(
         "journalctl",
         args,
         {
-            stdio: [
-                "ignore",
-                "pipe",
-                "pipe"
-            ]
+            stdio: ["ignore", "pipe", "pipe"]
         }
     );
 
-    collectors[type] = child;
+    collectors[type] = processHandle;
 
     let buffer = "";
 
-    let processing = Promise.resolve();
+    let processingQueue = Promise.resolve();
 
-    child.stdout.setEncoding("utf8");
+    processHandle.stdout.setEncoding("utf8");
 
-    child.stdout.on("data", chunk => {
-
+    processHandle.stdout.on("data", chunk => {
         buffer += chunk;
 
         const lines = buffer.split("\n");
 
-        buffer = lines.pop();
+        buffer = lines.pop() || "";
 
         for (const line of lines) {
+            if (!line.trim()) continue;
 
-            if (!line.trim()) {
-                continue;
-            }
+            processingQueue = processingQueue
+                .then(async () => {
+                    try {
+                        const entry = JSON.parse(line);
 
-            let entry;
+                        await processJournalEntry(
+                            type,
+                            entry
+                        );
 
-            try {
-
-                entry = JSON.parse(line);
-
-            } catch {
-
-                console.error(
-                    `[LOG] Invalid JSON from ${type} journal.`
-                );
-
-                continue;
-            }
-
-            processing = processing.then(() =>
-                processJournalEntry(type, entry)
-            );
-
+                    } catch (error) {
+                        console.error(
+                            `[LOG SERVICE] ${type} parse error:`,
+                            error
+                        );
+                    }
+                })
+                .catch(error => {
+                    console.error(
+                        `[LOG SERVICE] ${type} processing error:`,
+                        error
+                    );
+                });
         }
-
     });
 
-    child.stderr.setEncoding("utf8");
-
-    child.stderr.on("data", data => {
-
-        const message = data.toString().trim();
-
-        if (message) {
-
-            console.error(
-                `[LOG] journalctl ${type}:`,
-                message
-            );
-
-        }
-
-    });
-
-    child.on("error", error => {
-
+    processHandle.stderr.on("data", data => {
         console.error(
-            `[LOG] ${type} collector error:`,
+            `[LOG SERVICE] ${type}:`,
+            data.toString().trim()
+        );
+    });
+
+    processHandle.on("error", error => {
+        console.error(
+            `[LOG SERVICE] ${type} collector error:`,
             error
         );
-
     });
 
-    child.on("close", async (code, signal) => {
+    processHandle.on("close", async () => {
+        await processingQueue;
 
-        if (collectors[type] === child) {
-            collectors[type] = null;
+        if (collectors[type] === processHandle) {
+            delete collectors[type];
         }
 
-        await processing.catch(error => {
-
-            console.error(
-                `[LOG] ${type} processing error:`,
-                error
-            );
-
-        });
-
-        if (stopping) {
-            return;
+        if (!stopping) {
+            scheduleCollectorRestart(type);
         }
-
-        console.error(
-            `[LOG] ${type} collector stopped. ` +
-            `Code: ${code}, Signal: ${signal}.`
-        );
-
-        scheduleCollectorRestart(type);
-
     });
-
 }
 
 // ==================================================
-// RESTART COLLECTOR
+// COLLECTOR RESTART
 // ==================================================
 
 function scheduleCollectorRestart(type) {
+    if (stopping) return;
 
-    if (stopping) {
-        return;
+    if (collectorTimers[type]) {
+        clearTimeout(collectorTimers[type]);
     }
 
-    if (restartTimers[type]) {
-        return;
-    }
+    collectorTimers[type] = setTimeout(() => {
+        delete collectorTimers[type];
 
-    restartTimers[type] = setTimeout(() => {
+        startCollector(type).catch(error => {
+            console.error(
+                `[LOG SERVICE] Cannot restart ${type} collector:`,
+                error
+            );
+        });
 
-        restartTimers[type] = null;
-
-        if (!stopping) {
-            startCollector(type);
-        }
-
-    }, COLLECTOR_RESTART_DELAY);
-
+    }, 3000);
 }
 
 // ==================================================
-// NORMALIZE PAGINATION
-// ==================================================
-
-function normalizeLimit(value) {
-
-    const limit = Number.parseInt(value, 10);
-
-    if (!Number.isFinite(limit)) {
-        return DEFAULT_LIMIT;
-    }
-
-    return Math.min(
-        Math.max(limit, 1),
-        MAX_LIMIT
-    );
-}
-
-function normalizePage(value) {
-
-    const page = Number.parseInt(value, 10);
-
-    if (!Number.isFinite(page)) {
-        return 1;
-    }
-
-    return Math.max(1, page);
-}
-
-// ==================================================
-// READ ALL LOG FILES
+// READ LOG FILES
 // ==================================================
 
 async function readLogFiles(type) {
+    const files = await getLogFiles(type);
 
-    const source = SOURCES[type];
-
-    if (!source) {
-        throw new Error(`Invalid log type: ${type}`);
-    }
-
-    const files = await fs.readdir(
-        source.directory
-    );
-
-    const pattern = new RegExp(
-        `^${source.prefix}-\\d{6}\\.log$`
-    );
-
-    const logFiles = files
-        .filter(file => pattern.test(file))
-        .sort()
-        .reverse();
+    const directory = getLogDirectory(type);
 
     const logs = [];
 
-    for (const file of logFiles) {
-
+    for (const file of files) {
         const filePath = path.join(
-            source.directory,
+            directory,
             file
         );
 
@@ -730,91 +595,130 @@ async function readLogFiles(type) {
             "utf8"
         );
 
-        const entries = content
+        const lines = content
             .split("\n")
-            .filter(Boolean)
-            .reverse();
+            .filter(Boolean);
 
-        for (const line of entries) {
-
+        for (const line of lines) {
             try {
-
                 logs.push(JSON.parse(line));
-
-            } catch {
-
-                // Ignore corrupted or incomplete lines.
-
+            } catch (error) {
+                console.error(
+                    `[LOG SERVICE] Invalid log entry in ${file}:`,
+                    error.message
+                );
             }
-
         }
-
     }
 
     return logs;
 }
 
 // ==================================================
-// SORT LOGS
+// FILTER HELPERS
 // ==================================================
 
-function sortLogs(logs) {
-
-    return logs.sort((a, b) => {
-
-        const timeA = new Date(
-            a.time || a.timestamp || 0
-        ).getTime();
-
-        const timeB = new Date(
-            b.time || b.timestamp || 0
-        ).getTime();
-
-        return timeB - timeA;
-
-    });
-
-}
-
-// ==================================================
-// FILTER SEVERITY
-// ==================================================
-
-function matchesSeverity(log, requestedSeverity) {
-
-    if (
-        requestedSeverity === undefined ||
-        requestedSeverity === null ||
-        requestedSeverity === ""
-    ) {
+function matchesAction(log, selectedAction) {
+    if (!selectedAction) {
         return true;
     }
 
-    const requested = String(
-        requestedSeverity
-    ).toLowerCase();
+    const action = normalizeAction(log.action);
 
-    const numericPriority = Number(requested);
+    const selected = normalizeAction(selectedAction);
 
-    if (
-        requested !== "" &&
-        Number.isInteger(numericPriority) &&
-        numericPriority >= 0 &&
-        numericPriority <= 7
-    ) {
+    const allowedActions =
+        ACTION_ALIASES[selected] || [selected];
 
-        return Number(log.severity) === numericPriority;
+    return allowedActions.includes(action);
+}
 
+function matchesInterface(log, selectedInterface) {
+    if (!selectedInterface) {
+        return true;
     }
 
-    const severityName =
-        PRIORITY_NAMES[Number(log.severity)];
+    const interfaceName = String(
+        log.interface ||
+        log.inputInterface ||
+        log.outputInterface ||
+        ""
+    ).toLowerCase();
 
-    return (
-        String(log.severityName || severityName || "")
-            .toLowerCase() === requested
-    );
+    const selected = String(
+        selectedInterface
+    ).toLowerCase();
 
+    return interfaceName
+        .split(",")
+        .map(value => value.trim())
+        .includes(selected);
+}
+
+function matchesSeverity(log, selectedSeverity) {
+    if (!selectedSeverity) {
+        return true;
+    }
+
+    const selected = String(
+        selectedSeverity
+    ).toLowerCase();
+
+    const severityName = String(
+        log.severityName ||
+        PRIORITY_NAMES[log.severity] ||
+        ""
+    ).toLowerCase();
+
+    const aliases = {
+        emerg: "emergency",
+        crit: "critical",
+        err: "error",
+        warn: "warning"
+    };
+
+    const normalizedSelected =
+        aliases[selected] || selected;
+
+    return severityName === normalizedSelected;
+}
+
+function matchesProtocol(log, selectedProtocol) {
+    if (!selectedProtocol) {
+        return true;
+    }
+
+    return String(
+        log.protocol || ""
+    ).toLowerCase() === String(
+        selectedProtocol
+    ).toLowerCase();
+}
+
+function matchesSearch(log, search) {
+    if (!search) {
+        return true;
+    }
+
+    const query = String(search).toLowerCase();
+
+    return [
+        log.message,
+        log.action,
+        log.interface,
+        log.source,
+        log.destination,
+        log.protocol,
+        log.rule,
+        log.service,
+        log.process,
+        log.unit,
+        log.severityName
+    ].some(value => {
+        return String(value || "")
+            .toLowerCase()
+            .includes(query);
+    });
 }
 
 // ==================================================
@@ -822,125 +726,98 @@ function matchesSeverity(log, requestedSeverity) {
 // ==================================================
 
 function filterLogs(logs, options = {}) {
+    const {
+        search,
+        action,
+        interface: interfaceName,
+        severity,
+        unit,
+        rule,
+        protocol
+    } = options;
 
-    let result = logs;
+    return logs.filter(log => {
 
-    if (options.search) {
+        if (!matchesSearch(log, search)) {
+            return false;
+        }
 
-        const search = String(
-            options.search
-        ).toLowerCase();
+        if (!matchesAction(log, action)) {
+            return false;
+        }
 
-        result = result.filter(log =>
-            JSON.stringify(log)
+        if (!matchesInterface(log, interfaceName)) {
+            return false;
+        }
+
+        if (!matchesSeverity(log, severity)) {
+            return false;
+        }
+
+        if (
+            unit &&
+            !String(log.unit || log.service || "")
                 .toLowerCase()
-                .includes(search)
-        );
+                .includes(String(unit).toLowerCase())
+        ) {
+            return false;
+        }
 
-    }
+        if (
+            rule &&
+            !String(log.rule || "")
+                .toLowerCase()
+                .includes(String(rule).toLowerCase())
+        ) {
+            return false;
+        }
 
-    if (options.action) {
+        if (!matchesProtocol(log, protocol)) {
+            return false;
+        }
 
-        const action = String(
-            options.action
-        ).toLowerCase();
-
-        result = result.filter(log =>
-            String(log.action || "").toLowerCase() === action
-        );
-
-    }
-
-    if (options.interface) {
-
-        const interfaceName = String(
-            options.interface
-        );
-
-        result = result.filter(log => {
-
-            const interfaces = [
-                log.interface,
-                log.inputInterface,
-                log.outputInterface
-            ];
-
-            return interfaces.some(name => {
-
-                if (!name) {
-                    return false;
-                }
-
-                return String(name)
-                    .split(",")
-                    .map(value => value.trim())
-                    .includes(interfaceName);
-
-            });
-
-        });
-
-    }
-
-    if (
-        options.severity !== undefined &&
-        options.severity !== ""
-    ) {
-
-        result = result.filter(log =>
-            matchesSeverity(
-                log,
-                options.severity
-            )
-        );
-
-    }
-
-    if (options.unit) {
-
-        result = result.filter(log =>
-            log.unit === options.unit
-        );
-
-    }
-
-    if (options.rule) {
-
-        result = result.filter(log =>
-            String(log.rule || "") === String(options.rule)
-        );
-
-    }
-
-    if (options.protocol) {
-
-        const protocol = String(
-            options.protocol
-        ).toLowerCase();
-
-        result = result.filter(log =>
-            String(log.protocol || "").toLowerCase() === protocol
-        );
-
-    }
-
-    return result;
-
+        return true;
+    });
 }
 
 // ==================================================
-// PAGINATE LOGS
+// SORT LOGS
 // ==================================================
 
+function sortLogs(logs) {
+    return logs.sort((a, b) => {
+        return new Date(b.time).getTime() -
+            new Date(a.time).getTime();
+    });
+}
+
+// ==================================================
+// PAGINATION
+// ==================================================
+
+function normalizeLimit(value) {
+    const limit = Number(value);
+
+    if (!Number.isInteger(limit) || limit <= 0) {
+        return DEFAULT_LIMIT;
+    }
+
+    return Math.min(limit, MAX_LIMIT);
+}
+
+function normalizePage(value) {
+    const page = Number(value);
+
+    if (!Number.isInteger(page) || page <= 0) {
+        return 1;
+    }
+
+    return page;
+}
+
 function paginateLogs(logs, options = {}) {
-
-    const limit = normalizeLimit(
-        options.limit
-    );
-
-    const requestedPage = normalizePage(
-        options.page
-    );
+    const limit = normalizeLimit(options.limit);
+    const requestedPage = normalizePage(options.page);
 
     const total = logs.length;
 
@@ -956,25 +833,13 @@ function paginateLogs(logs, options = {}) {
 
     const start = (page - 1) * limit;
 
-    const paginatedLogs = logs.slice(
-        start,
-        start + limit
-    );
-
     return {
-
-        logs: paginatedLogs,
-
+        logs: logs.slice(start, start + limit),
         page,
-
         limit,
-
         total,
-
         totalPages
-
     };
-
 }
 
 // ==================================================
@@ -982,11 +847,14 @@ function paginateLogs(logs, options = {}) {
 // ==================================================
 
 async function getPaginatedLogs(type, options = {}) {
+    if (!initialized) {
+        await initializeLogStorage();
+    }
 
-    const logs = await readLogFiles(type);
+    const allLogs = await readLogFiles(type);
 
     const filteredLogs = filterLogs(
-        logs,
+        allLogs,
         options
     );
 
@@ -996,7 +864,6 @@ async function getPaginatedLogs(type, options = {}) {
         filteredLogs,
         options
     );
-
 }
 
 // ==================================================
@@ -1004,43 +871,35 @@ async function getPaginatedLogs(type, options = {}) {
 // ==================================================
 
 async function getFirewallLogs(options = {}) {
-
     return getPaginatedLogs(
         "firewall",
         options
     );
-
 }
 
 async function getSystemLogs(options = {}) {
-
     return getPaginatedLogs(
         "system",
         options
     );
-
 }
 
 async function getOverviewLogs(options = {}) {
+    if (!initialized) {
+        await initializeLogStorage();
+    }
 
-    const [
-        firewallLogs,
-        systemLogs
-    ] = await Promise.all([
+    const firewallLogs = await readLogFiles("firewall");
 
-        readLogFiles("firewall"),
+    const systemLogs = await readLogFiles("system");
 
-        readLogFiles("system")
-
-    ]);
-
-    const combinedLogs = [
+    const allLogs = [
         ...firewallLogs,
         ...systemLogs
     ];
 
     const filteredLogs = filterLogs(
-        combinedLogs,
+        allLogs,
         options
     );
 
@@ -1050,7 +909,6 @@ async function getOverviewLogs(options = {}) {
         filteredLogs,
         options
     );
-
 }
 
 // ==================================================
@@ -1058,13 +916,7 @@ async function getOverviewLogs(options = {}) {
 // ==================================================
 
 async function startLogService() {
-
     if (initialized && !stopping) {
-
-        console.log(
-            "[LOG] Log service is already running."
-        );
-
         return;
     }
 
@@ -1072,12 +924,11 @@ async function startLogService() {
 
     await initializeLogStorage();
 
-    startCollector("firewall");
+    for (const type of SOURCES) {
+        await startCollector(type);
+    }
 
-    startCollector("system");
-
-    console.log("[LOG] Log service started.");
-
+    console.log("[LOG SERVICE] Started");
 }
 
 // ==================================================
@@ -1085,62 +936,28 @@ async function startLogService() {
 // ==================================================
 
 async function stopLogService() {
-
-    if (stopping) {
-        return;
-    }
-
     stopping = true;
 
-    console.log("[LOG] Stopping log collectors...");
+    for (const type of SOURCES) {
+        if (collectorTimers[type]) {
+            clearTimeout(collectorTimers[type]);
 
-    for (const timer of Object.values(restartTimers)) {
-
-        if (timer) {
-            clearTimeout(timer);
+            delete collectorTimers[type];
         }
-
     }
 
-    for (const type of Object.keys(restartTimers)) {
-        restartTimers[type] = null;
-    }
+    const processes = Object.values(collectors);
 
-    const processes = Object.values(collectors)
-        .filter(Boolean);
-
-    for (const child of processes) {
-
+    for (const processHandle of processes) {
         try {
-            child.kill("SIGTERM");
+            processHandle.kill("SIGTERM");
         } catch (error) {
-
             console.error(
-                "[LOG] Failed to stop collector:",
+                "[LOG SERVICE] Collector stop error:",
                 error
             );
-
         }
-
     }
-
-    await Promise.all(
-        processes.map(child => {
-
-            if (child.exitCode !== null) {
-                return Promise.resolve();
-            }
-
-            return new Promise(resolve => {
-
-                child.once("close", resolve);
-
-                setTimeout(resolve, 5000);
-
-            });
-
-        })
-    );
 
     await Promise.all(
         Object.values(writeQueues)
@@ -1148,12 +965,7 @@ async function stopLogService() {
 
     await cursorQueue;
 
-    for (const type of Object.keys(collectors)) {
-        collectors[type] = null;
-    }
-
-    console.log("[LOG] Log collectors stopped.");
-
+    console.log("[LOG SERVICE] Stopped");
 }
 
 // ==================================================
