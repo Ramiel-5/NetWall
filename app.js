@@ -2,10 +2,13 @@
 // ENVIRONMENT
 // ==========================================
 
-require("dotenv").config();
 
 const express = require("express");
 const path = require("path");
+const { execFile } = require("child_process");
+const { promisify } = require("util");
+
+const execFileAsync = promisify(execFile);
 
 // ==========================================
 // APPLICATION
@@ -36,6 +39,7 @@ const {
     startLogService,
     stopLogService
 } = require("./services/logService");
+
 
 // ==========================================
 // MIDDLEWARE
@@ -78,8 +82,6 @@ const routers = [
 
 for (const [route, router] of routers) {
 
-    console.log(`Registering route: ${route}`);
-
     if (typeof router !== "function") {
 
         throw new Error(
@@ -89,6 +91,129 @@ for (const [route, router] of routers) {
     }
 
     app.use(route, router);
+
+}
+
+// ==========================================
+// NAT INITIALIZATION
+// ==========================================
+
+async function waitForDefaultRoute() {
+
+    const MAX_RETRIES = 30;
+    const RETRY_DELAY = 2000;
+
+    console.log("Waiting for default IPv4 route...");
+
+    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+
+        try {
+
+            const { stdout } = await execFileAsync(
+                "ip",
+                ["-j", "-4", "route", "show", "default"]
+            );
+
+            const routes = JSON.parse(stdout);
+
+            const defaultRoute = routes.find(
+                route => route.dev
+            );
+
+            if (defaultRoute) {
+
+                console.log(
+                    `Default route detected: ${defaultRoute.dev}`
+                );
+
+                return true;
+
+            }
+
+        } catch (error) {
+
+            console.error(
+                "Default route check failed:",
+                error.message
+            );
+
+        }
+
+        console.log(
+            `Waiting for network... (${attempt}/${MAX_RETRIES})`
+        );
+
+        await new Promise(resolve =>
+            setTimeout(resolve, RETRY_DELAY)
+        );
+
+    }
+
+    return false;
+
+}
+
+async function initializeNAT() {
+
+    console.log("----------------------------------");
+    console.log("Initializing NAT...");
+    console.log("----------------------------------");
+
+    try {
+
+        // Read NAT configuration
+
+        const config = await readNatConfig();
+
+        if (
+            !config ||
+            !config.outbound ||
+            config.outbound.mode === "disabled"
+        ) {
+
+            console.log("Outbound NAT is disabled.");
+
+            return;
+
+        }
+
+        console.log(
+            `Outbound NAT mode: ${config.outbound.mode}`
+        );
+
+        // Wait for network readiness
+
+        const networkReady = await waitForDefaultRoute();
+
+        if (!networkReady) {
+
+            console.error(
+                "NAT initialization skipped: Default route unavailable."
+            );
+
+            return;
+
+        }
+
+        // Apply NAT configuration
+
+        console.log("Applying NAT configuration...");
+
+        await applyOutboundNAT();
+
+        console.log("NAT applied successfully.");
+
+    } catch (error) {
+
+        console.error(
+            "[NAT INITIALIZATION ERROR]",
+            error
+        );
+
+        // Do not prevent NetWall from starting
+        // if NAT initialization fails.
+
+    }
 
 }
 
@@ -139,12 +264,12 @@ async function shutdown(signal) {
     shuttingDown = true;
 
     console.log(`${signal} received.`);
-
     console.log("Stopping NetWall...");
 
     try {
 
         // Stop accepting new HTTP connections
+
         if (server) {
 
             await new Promise(resolve => {
@@ -154,6 +279,7 @@ async function shutdown(signal) {
         }
 
         // Stop log collectors
+
         await stopLogService();
 
         console.log("NetWall stopped successfully.");
@@ -183,17 +309,22 @@ async function startServer() {
 
         console.log("Starting NetWall...");
 
-        // Start persistent log collectors
+       
+
         await startLogService();
 
         console.log("Log Service initialized.");
 
-        // Start HTTP server
+
+
+  
+
         server = app.listen(PORT, HOST, () => {
 
             console.log("----------------------------------");
             console.log("NetWall started successfully.");
             console.log(`Address: http://${HOST}:${PORT}`);
+            console.log("Authentication: Disabled");
             console.log("Log Service: Running");
             console.log("----------------------------------");
 
@@ -218,9 +349,13 @@ async function startServer() {
         );
 
         try {
+
             await stopLogService();
+
         } catch (stopError) {
+
             console.error(stopError);
+
         }
 
         process.exit(1);

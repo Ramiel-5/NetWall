@@ -184,6 +184,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     async function loadFirewallData(force = false) {
+
         if (
             saving ||
             applying ||
@@ -241,6 +242,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     async function saveCurrentRules() {
+
         if (saving || applying) {
             return false;
         }
@@ -249,8 +251,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const rules = [...currentRules()];
 
         saving = true;
+
         addButton.disabled = true;
         refreshButton.disabled = true;
+        applyButton.disabled = true;
 
         try {
             const result = await request(
@@ -291,9 +295,280 @@ document.addEventListener("DOMContentLoaded", () => {
 
         } finally {
             saving = false;
+
             addButton.disabled = false;
             refreshButton.disabled = false;
+            applyButton.disabled = false;
         }
+    }
+
+
+    // ==================================================
+    // APPLY CONFIRMATION MODAL
+    // ==================================================
+
+    const applyConfirmation = document.createElement("div");
+
+    applyConfirmation.id = "firewall-apply-confirmation";
+    applyConfirmation.className = "hidden";
+
+    applyConfirmation.innerHTML = `
+        <div class="nw-confirm-backdrop" data-confirm-backdrop>
+
+            <section
+                class="nw-confirm-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="nw-confirm-title"
+                aria-describedby="nw-confirm-description"
+            >
+
+                <div class="nw-confirm-icon" aria-hidden="true">
+                    !
+                </div>
+
+                <div class="nw-confirm-content">
+
+                    <h2 id="nw-confirm-title">
+                        Apply Firewall Changes?
+                    </h2>
+
+                    <p id="nw-confirm-description">
+                        This will apply the current firewall rules to the
+                        active nftables configuration. Existing network
+                        connections may be affected.
+                    </p>
+
+                </div>
+
+                <div class="nw-confirm-actions">
+
+                    <button
+                        type="button"
+                        class="nw-confirm-cancel"
+                        data-confirm-cancel
+                    >
+                        Cancel
+                    </button>
+
+                    <button
+                        type="button"
+                        class="nw-confirm-submit"
+                        id="confirm-firewall-apply"
+                    >
+                        Confirm &amp; Apply
+                    </button>
+
+                </div>
+
+            </section>
+
+        </div>
+    `;
+
+    document.body.appendChild(applyConfirmation);
+
+
+    // ==================================================
+    // CONFIRMATION MODAL CSS
+    // ==================================================
+
+    const applyConfirmationStyle = document.createElement("style");
+
+    applyConfirmationStyle.textContent = `
+
+        #firewall-apply-confirmation {
+            position: fixed;
+            inset: 0;
+            z-index: 10000;
+        }
+
+        #firewall-apply-confirmation.hidden {
+            display: none;
+        }
+
+        .nw-confirm-backdrop {
+            position: absolute;
+            inset: 0;
+
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            padding: 20px;
+
+            background: rgba(10, 18, 32, 0.68);
+
+            backdrop-filter: blur(3px);
+        }
+
+        .nw-confirm-dialog {
+            width: min(100%, 460px);
+
+            padding: 28px;
+
+            border: 1px solid var(--border-color, #e2e8f0);
+            border-radius: 14px;
+
+            background: var(--card-bg, #ffffff);
+            color: var(--text-color, #172033);
+
+            box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
+
+            animation: nwConfirmAppear 160ms ease-out;
+        }
+
+        .nw-confirm-icon {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            width: 42px;
+            height: 42px;
+
+            margin-bottom: 18px;
+
+            border-radius: 50%;
+
+            background: rgba(234, 179, 8, 0.14);
+            color: #d97706;
+
+            font-size: 24px;
+            font-weight: 700;
+        }
+
+        .nw-confirm-content h2 {
+            margin: 0 0 10px;
+
+            font-size: 20px;
+            font-weight: 700;
+        }
+
+        .nw-confirm-content p {
+            margin: 0;
+
+            color: var(--muted-color, #64748b);
+
+            font-size: 14px;
+            line-height: 1.65;
+        }
+
+        .nw-confirm-actions {
+            display: flex;
+            justify-content: flex-end;
+
+            gap: 10px;
+            margin-top: 26px;
+        }
+
+        .nw-confirm-actions button {
+            min-height: 40px;
+
+            padding: 0 18px;
+
+            border: 1px solid transparent;
+            border-radius: 7px;
+
+            font-size: 13px;
+            font-weight: 600;
+
+            cursor: pointer;
+
+            transition:
+                background 0.2s ease,
+                border-color 0.2s ease,
+                opacity 0.2s ease;
+        }
+
+        .nw-confirm-cancel {
+            background: var(--input-bg, #f1f5f9);
+
+            border-color: var(--border-color, #e2e8f0) !important;
+
+            color: var(--text-color, #334155);
+        }
+
+        .nw-confirm-cancel:hover {
+            background: var(--hover-bg, #e2e8f0);
+        }
+
+        .nw-confirm-submit {
+            background: var(--primary-color, #2563eb);
+            color: #ffffff;
+        }
+
+        .nw-confirm-submit:hover {
+            background: var(--primary-hover, #1d4ed8);
+        }
+
+        .nw-confirm-actions button:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        @keyframes nwConfirmAppear {
+            from {
+                opacity: 0;
+                transform: translateY(8px) scale(0.98);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        @media (max-width: 480px) {
+
+            .nw-confirm-dialog {
+                padding: 22px;
+            }
+
+            .nw-confirm-actions {
+                flex-direction: column-reverse;
+            }
+
+            .nw-confirm-actions button {
+                width: 100%;
+            }
+
+        }
+
+    `;
+
+    document.head.appendChild(applyConfirmationStyle);
+
+
+    const confirmApplyButton = document.getElementById(
+        "confirm-firewall-apply"
+    );
+
+
+    // ==================================================
+    // OPEN / CLOSE CONFIRMATION
+    // ==================================================
+
+    function openApplyConfirmation() {
+
+        if (saving || applying) {
+            return;
+        }
+
+        applyConfirmation.classList.remove("hidden");
+
+        confirmApplyButton.focus();
+    }
+
+
+    function closeApplyConfirmation() {
+
+        if (applying) {
+            return;
+        }
+
+        applyConfirmation.classList.add("hidden");
+
+        applyButton.focus();
     }
 
 
@@ -302,51 +577,72 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     async function applyFirewallRules() {
-        if (saving || applying) {
-            return;
-        }
 
-        if (!confirm("Apply the current firewall rules to nftables?")) {
+        if (saving || applying) {
             return;
         }
 
         applying = true;
 
         applyButton.disabled = true;
+        confirmApplyButton.disabled = true;
+
         addButton.disabled = true;
         refreshButton.disabled = true;
 
         setStatus("Applying firewall rules...");
 
+        confirmApplyButton.textContent = "Applying...";
+
         let applySuccess = false;
 
         try {
-            const result = await request("/firewall/api/apply", {
-                method: "POST",
-                body: JSON.stringify({})
-            });
+
+            const result = await request(
+                "/firewall/api/apply",
+                {
+                    method: "POST",
+                    body: JSON.stringify({})
+                }
+            );
 
             applySuccess = true;
 
             setStatus(
-                result.message || "Firewall rules applied successfully.",
+                result.message ||
+                "Firewall rules applied successfully.",
                 "success"
             );
 
+            closeApplyConfirmation();
+
         } catch (error) {
-            console.error("[NetWall] Apply failed:", error);
+
+            console.error(
+                "[NetWall] Apply failed:",
+                error
+            );
 
             setStatus(error.message, "error");
 
+            closeApplyConfirmation();
+
         } finally {
+
             applying = false;
 
             applyButton.disabled = false;
+            confirmApplyButton.disabled = false;
+
+            confirmApplyButton.textContent = "Confirm & Apply";
+
             addButton.disabled = false;
             refreshButton.disabled = false;
+
         }
 
         // Refresh counters and configuration after Apply.
+
         if (applySuccess) {
             await loadFirewallData(true);
         }
@@ -358,22 +654,27 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     function updateTabTitle() {
+
         if (activeTab === "floating") {
+
             title.textContent = "Floating Rules";
 
             description.textContent =
                 "Rules that can match traffic on multiple interfaces.";
 
         } else {
+
             title.textContent = `${activeTab} Rules`;
 
             description.textContent =
                 `Inbound firewall rules for ${activeTab}.`;
+
         }
     }
 
 
     function switchTab(tab) {
+
         if (saving || applying) {
             return;
         }
@@ -381,10 +682,12 @@ document.addEventListener("DOMContentLoaded", () => {
         activeTab = tab;
 
         tabs.querySelectorAll(".firewall-tab").forEach(button => {
+
             button.classList.toggle(
                 "active",
                 button.dataset.tab === tab
             );
+
         });
 
         updateTabTitle();
@@ -398,9 +701,11 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     function renderRules() {
+
         const rules = currentRules();
 
         if (!rules.length) {
+
             tableBody.innerHTML = `
                 <tr>
                     <td colspan="10" class="table-empty">
@@ -510,7 +815,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 </tr>
             `;
+
         }).join("");
+
     }
 
 
@@ -519,6 +826,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     async function moveRule(id, direction) {
+
         const rules = [...currentRules()];
 
         const index = rules.findIndex(rule => rule.id === id);
@@ -549,6 +857,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     async function toggleRule(id) {
+
         const rules = [...currentRules()];
 
         const index = rules.findIndex(rule => rule.id === id);
@@ -573,6 +882,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     function getAddressInput(prefix) {
+
         const type =
             document.getElementById(`${prefix}-type`).value;
 
@@ -598,6 +908,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     function setAddressInput(prefix, value = {}) {
+
         const type = value.type || "any";
 
         document.getElementById(`${prefix}-type`).value = type;
@@ -616,6 +927,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     function updateAddressFields(prefix) {
+
         const type =
             document.getElementById(`${prefix}-type`).value;
 
@@ -644,6 +956,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     function updateProtocolFields() {
+
         const protocol =
             document.getElementById("rule-protocol").value;
 
@@ -670,10 +983,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     // ==================================================
-    // MODAL
+    // RULE MODAL
     // ==================================================
 
     function openModal(rule = null) {
+
         if (saving || applying) {
             return;
         }
@@ -712,8 +1026,10 @@ document.addEventListener("DOMContentLoaded", () => {
         document.querySelectorAll(
             'input[name="floating-interface"]'
         ).forEach(input => {
+
             input.checked =
                 (rule?.interfaces || []).includes(input.value);
+
         });
 
         setAddressInput("source", rule?.source);
@@ -744,10 +1060,12 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     function buildRule() {
+
         const id =
             document.getElementById("rule-id").value;
 
         const rule = {
+
             id: id || generateId(),
 
             enabled:
@@ -776,9 +1094,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
             description:
                 document.getElementById("rule-description").value.trim()
+
         };
 
         if (activeTab === "floating") {
+
             rule.direction =
                 document.getElementById("rule-direction").value;
 
@@ -787,6 +1107,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     'input[name="floating-interface"]:checked'
                 )
             ).map(input => input.value);
+
         }
 
         return rule;
@@ -798,6 +1119,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     function validateRule(rule) {
+
         if (
             ["host", "network"].includes(rule.source.type) &&
             !rule.source.address
@@ -842,6 +1164,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     form.addEventListener("submit", async event => {
+
         event.preventDefault();
 
         if (saving || applying) {
@@ -864,12 +1187,16 @@ document.addEventListener("DOMContentLoaded", () => {
         );
 
         if (index >= 0) {
+
             rules[index] = {
                 ...rules[index],
                 ...rule
             };
+
         } else {
+
             rules.push(rule);
+
         }
 
         setCurrentRules(rules);
@@ -877,6 +1204,7 @@ document.addEventListener("DOMContentLoaded", () => {
         closeModal();
 
         await saveCurrentRules();
+
     });
 
 
@@ -885,6 +1213,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     tableBody.addEventListener("click", async event => {
+
         const button = event.target.closest("button[data-action]");
 
         if (!button || saving || applying || button.disabled) {
@@ -904,10 +1233,13 @@ document.addEventListener("DOMContentLoaded", () => {
         switch (button.dataset.action) {
 
             case "edit":
+
                 openModal(rule);
+
                 break;
 
             case "delete": {
+
                 if (!confirm("Delete this firewall rule?")) {
                     return;
                 }
@@ -926,17 +1258,25 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
             case "toggle":
+
                 await toggleRule(id);
+
                 break;
 
             case "move-up":
+
                 await moveRule(id, "up");
+
                 break;
 
             case "move-down":
+
                 await moveRule(id, "down");
+
                 break;
+
         }
+
     });
 
 
@@ -945,6 +1285,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==================================================
 
     tabs.addEventListener("click", event => {
+
         const button = event.target.closest(".firewall-tab");
 
         if (!button) {
@@ -952,19 +1293,52 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         switchTab(button.dataset.tab);
+
     });
 
 
     addButton.addEventListener("click", event => {
+
         event.preventDefault();
 
         openModal();
+
     });
 
 
+    // Open confirmation modal instead of applying immediately.
+
     applyButton.addEventListener(
         "click",
+        openApplyConfirmation
+    );
+
+
+    // Confirm and execute Apply.
+
+    confirmApplyButton.addEventListener(
+        "click",
         applyFirewallRules
+    );
+
+
+    // Cancel button and backdrop.
+
+    applyConfirmation.querySelectorAll("[data-confirm-cancel]").forEach(
+        element => {
+
+            element.addEventListener("click", event => {
+
+                if (
+                    event.target === element ||
+                    element.tagName === "BUTTON"
+                ) {
+                    closeApplyConfirmation();
+                }
+
+            });
+
+        }
     );
 
 
@@ -975,35 +1349,59 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     modal.querySelectorAll("[data-close-modal]").forEach(button => {
+
         button.addEventListener("click", closeModal);
+
     });
 
 
     document.getElementById("source-type")
         .addEventListener("change", () => {
+
             updateAddressFields("source");
+
         });
 
 
     document.getElementById("destination-type")
         .addEventListener("change", () => {
+
             updateAddressFields("destination");
+
         });
 
 
     document.getElementById("rule-protocol")
         .addEventListener("change", () => {
+
             updateProtocolFields();
+
         });
 
 
+    // ==================================================
+    // KEYBOARD EVENTS
+    // ==================================================
+
     document.addEventListener("keydown", event => {
-        if (
-            event.key === "Escape" &&
-            !modal.classList.contains("hidden")
-        ) {
-            closeModal();
+
+        if (event.key !== "Escape") {
+            return;
         }
+
+        if (!applyConfirmation.classList.contains("hidden")) {
+
+            closeApplyConfirmation();
+
+            return;
+        }
+
+        if (!modal.classList.contains("hidden")) {
+
+            closeModal();
+
+        }
+
     });
 
 
@@ -1016,14 +1414,18 @@ document.addEventListener("DOMContentLoaded", () => {
     loadFirewallData();
 
     refreshTimer = setInterval(() => {
+
         loadFirewallData();
+
     }, 5000);
 
 
     window.addEventListener("beforeunload", () => {
+
         if (refreshTimer) {
             clearInterval(refreshTimer);
         }
+
     });
 
 });
